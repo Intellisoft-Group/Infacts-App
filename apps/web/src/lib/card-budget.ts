@@ -28,7 +28,7 @@ function trimWords(text: string, limit: number, ellipsis = false) {
 
 /** Drop trailing graphemes from body until headline+body ≤ maxGraphemes. */
 function trimBodyByGraphemes(headline: string, body: string, maxGraphemes: number) {
-  let b = body.trim();
+  const b = body.trim();
   const head = headline.trim();
   if (graphemeLength(`${head} ${b}`) <= maxGraphemes) return b;
   const budget = Math.max(0, maxGraphemes - graphemeLength(head) - 1);
