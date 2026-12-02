@@ -721,7 +721,8 @@ async function sendStoryPushNow(opts: {
       byLang.set(lang, bucket);
     }
     if (row.token) bucket.tokens.push(row.token);
-    if (row.user && !row.user.guest) bucket.userIds.push(row.user.id);
+    // Inbox rows for everyone who gets this push (including guests).
+    if (row.user?.id) bucket.userIds.push(row.user.id);
   }
 
   let attempted = 0;
