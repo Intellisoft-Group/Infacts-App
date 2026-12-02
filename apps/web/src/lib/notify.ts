@@ -1,0 +1,813 @@
+import { readFileSync, existsSync } from "fs";
+import path from "path";
+import { SignJWT, importPKCS8 } from "jose";
+import type { NotificationKind, Prisma } from "@prisma/client";
+import { prisma } from "./prisma";
+import { isBrandCoverUrl } from "./ingest/images";
+import { publicMediaUrl } from "./media-url";
+
+type PushPayload = {
+  title: string;
+  body?: string;
+  /** Public CDN URL for notification large image. */
+  imageUrl?: string | null;
+  data?: Record<string, string>;
+};
+
+type ServiceAccount = {
+  project_id: string;
+  client_email: string;
+  private_key: string;
+};
+
+type FcmSendResult = {
+  attempted: number;
+  success: number;
+  pruned: number;
+  skipped: boolean;
+};
+
+let cachedAccount: ServiceAccount | null | undefined;
+let cachedAccess: { token: string; expMs: number } | null = null;
+
+/** Brand status icon only — never favicon / desk URL. */
+const FCM_BRAND_ICON = "ic_stat_infacts";
+const FCM_BRAND_COLOR = "#E8452C";
+
+/** Soft cap for digest bursts only — immediate drip publishes are not throttled. */
+function newsThrottleMs() {
+  const gap = Number(process.env.AUTO_PUBLISH_GAP_SEC ?? 12);
+  const gapMs = Math.max(12, Number.isFinite(gap) ? gap : 12) * 1000;
+  // Digest soft throttle tracks drip gap (immediate publishes are not throttled).
+  return Math.max(gapMs, 12_000);
+}
+const DIGEST_WINDOW_MS = 5 * 60 * 1000;
+const DIGEST_MIN_COUNT = 3;
+const DIGEST_FLUSH_DELAY_MS = 45_000;
+
+/** Per-token last NEWS push time (in-process; multi-instance best-effort). */
+const lastNewsPushByToken = new Map<string, number>();
+
+type DigestPending = {
+  storyId: string;
+  editions: StoryEditionLite[];
+  imageUrl?: string | null;
+  kind: NotificationKind;
+};
+
+type DigestBucket = {
+  startedAt: number;
+  stories: DigestPending[];
+  timer: ReturnType<typeof setTimeout> | null;
+  flushed: boolean;
+};
+
+/** Per-language NEWS burst window for digest. */
+const digestByLang = new Map<string, DigestBucket>();
+
+function resolveServiceAccountPath(): string | null {
+  const fromEnv =
+    (process.env.FCM_SERVICE_ACCOUNT_PATH || "").trim() ||
+    (process.env.GOOGLE_APPLICATION_CREDENTIALS || "").trim();
+  if (fromEnv) return fromEnv;
+  // Prefer canonical name; also accept common misnamed copy (*.json.json).
+  const candidates = [
+    path.join(process.cwd(), "secrets", "firebase-adminsdk.json"),
+    path.join(process.cwd(), "secrets", "firebase-adminsdk.json.json"),
+  ];
+  for (const p of candidates) {
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
+function loadServiceAccount(): ServiceAccount | null {
+  // Only cache a successful load — missing file must re-check (secrets may appear later).
+  if (cachedAccount) return cachedAccount;
+  const filePath = resolveServiceAccountPath();
+  if (!filePath || !existsSync(filePath)) {
+    console.warn(
+      "[fcm] config missing — no Admin SDK JSON",
+      filePath || "secrets/firebase-adminsdk.json (cwd relative)",
+    );
+    return null;
+  }
+  try {
+    const raw = JSON.parse(readFileSync(filePath, "utf8")) as ServiceAccount;
+    if (!raw?.project_id || !raw?.client_email || !raw?.private_key) {
+      console.error("[fcm] service account JSON missing project_id/client_email/private_key", filePath);
+      return null;
+    }
+    console.info(`[fcm] config ok path=${filePath} project_id=${raw.project_id}`);
+    cachedAccount = raw;
+    return raw;
+  } catch (e) {
+    console.error("[fcm] failed to read service account JSON", filePath, e);
+    return null;
+  }
+}
+
+async function getAccessToken(account: ServiceAccount): Promise<string> {
+  const now = Date.now();
+  if (cachedAccess && cachedAccess.expMs > now + 60_000) {
+    return cachedAccess.token;
+  }
+
+  const key = await importPKCS8(account.private_key.replace(/\\n/g, "\n"), "RS256");
+  const assertion = await new SignJWT({
+    scope: "https://www.googleapis.com/auth/firebase.messaging",
+  })
+    .setProtectedHeader({ alg: "RS256", typ: "JWT" })
+    .setIssuer(account.client_email)
+    .setSubject(account.client_email)
+    .setAudience("https://oauth2.googleapis.com/token")
+    .setIssuedAt(Math.floor(now / 1000))
+    .setExpirationTime(Math.floor(now / 1000) + 3600)
+    .sign(key);
+
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion,
+    }),
+  });
+  const json = (await res.json().catch(() => ({}))) as {
+    access_token?: string;
+    expires_in?: number;
+    error?: string;
+  };
+  if (!res.ok || !json.access_token) {
+    throw new Error(`oauth token failed: ${res.status} ${JSON.stringify(json)}`);
+  }
+  const expiresIn = Number(json.expires_in || 3600);
+  cachedAccess = { token: json.access_token, expMs: now + expiresIn * 1000 };
+  return json.access_token;
+}
+
+/**
+ * Only prune tokens that are permanently dead for this device.
+ * Do NOT treat SENDER_ID_MISMATCH / INVALID_ARGUMENT as per-token death —
+ * those are usually project/payload misconfig and would wipe every FcmToken.
+ */
+function isInvalidTokenError(status: number, body: unknown): boolean {
+  const text = JSON.stringify(body ?? {});
+  if (/SENDER_ID_MISMATCH/i.test(text)) {
+    console.error(
+      "[fcm] SENDER_ID_MISMATCH — Admin SDK project_id must match Reader google-services.json (not pruning tokens)",
+    );
+    return false;
+  }
+  if (/INVALID_ARGUMENT/i.test(text) && !/UNREGISTERED|NOT_FOUND/i.test(text)) {
+    // Message-level bad payload (e.g. image URL) — keep tokens.
+    return false;
+  }
+  return (
+    status === 404 ||
+    /UNREGISTERED|NOT_FOUND|INVALID_REGISTRATION|REGISTRATION_TOKEN_NOT_REGISTERED/i.test(text)
+  );
+}
+
+function notificationImageFields(imageUrl?: string | null) {
+  const url = (imageUrl || "").trim();
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  return url;
+}
+
+/** Absolute https image for FCM + in-app notification data (never leave relative /media paths). */
+function absolutePushImage(...candidates: Array<string | null | undefined>): string | null {
+  for (const raw of candidates) {
+    if (!raw) continue;
+    // Brand cover is a UI fallback only — never treat it as the story photo.
+    if (isBrandCoverUrl(raw)) continue;
+    const abs = publicMediaUrl(raw) || raw.trim();
+    if (isBrandCoverUrl(abs)) continue;
+    const ok = notificationImageFields(abs);
+    if (ok) return ok;
+  }
+  return null;
+}
+
+/** FCM HTTP v1 via Admin SDK JSON. Falls back to legacy FCM_SERVER_KEY if present. */
+async function sendFcmToTokens(tokens: string[], payload: PushPayload): Promise<FcmSendResult> {
+  const unique = [...new Set(tokens.filter(Boolean))];
+  if (unique.length === 0) {
+    return { attempted: 0, success: 0, pruned: 0, skipped: false };
+  }
+
+  const account = loadServiceAccount();
+  if (account) {
+    return sendFcmHttpV1(account, unique, payload);
+  }
+
+  const legacyKey = (process.env.FCM_SERVER_KEY || "").trim();
+  if (legacyKey) {
+    return sendFcmLegacy(legacyKey, unique, payload);
+  }
+
+  return { attempted: 0, success: 0, pruned: 0, skipped: true };
+}
+
+async function sendFcmHttpV1(
+  account: ServiceAccount,
+  unique: string[],
+  payload: PushPayload
+): Promise<FcmSendResult> {
+  let success = 0;
+  const invalid: string[] = [];
+  let accessToken: string;
+  try {
+    accessToken = await getAccessToken(account);
+  } catch (e) {
+    console.error("[fcm] access token error", e);
+    return { attempted: unique.length, success: 0, pruned: 0, skipped: false };
+  }
+
+  const url = `https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`;
+  const image = notificationImageFields(payload.imageUrl);
+  const data = {
+    click_action: "FLUTTER_NOTIFICATION_CLICK",
+    ...(image ? { imageUrl: image } : {}),
+    ...(payload.data || {}),
+  };
+
+  const concurrency = 8;
+  for (let i = 0; i < unique.length; i += concurrency) {
+    const batch = unique.slice(i, i + concurrency);
+    await Promise.all(
+      batch.map(async (token) => {
+        try {
+          const res = await fetch(url, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              message: {
+                token,
+                notification: {
+                  title: payload.title,
+                  ...((payload.body || "").trim()
+                    ? { body: (payload.body || "").trim() }
+                    : {}),
+                  ...(image ? { image } : {}),
+                },
+                android: {
+                  priority: "HIGH",
+                  notification: {
+                    channelId: "infacts_alerts",
+                    sound: "default",
+                    icon: FCM_BRAND_ICON,
+                    color: FCM_BRAND_COLOR,
+                    // REST v1 field is `image` (not imageUrl).
+                    ...(image ? { image } : {}),
+                  },
+                },
+                apns: image
+                  ? {
+                      payload: {
+                        aps: {
+                          "mutable-content": 1,
+                          sound: "default",
+                        },
+                      },
+                      fcm_options: { image },
+                    }
+                  : {
+                      payload: { aps: { sound: "default" } },
+                    },
+                data,
+              },
+            }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (res.ok) {
+            success += 1;
+            return;
+          }
+          if (isInvalidTokenError(res.status, json)) {
+            invalid.push(token);
+          } else {
+            console.error("[fcm] v1 send failed", res.status, json);
+          }
+        } catch (e) {
+          console.error("[fcm] v1 network error", e);
+        }
+      })
+    );
+  }
+
+  let pruned = 0;
+  if (invalid.length) {
+    const del = await prisma.fcmToken.deleteMany({ where: { token: { in: invalid } } });
+    pruned = del.count;
+  }
+  return { attempted: unique.length, success, pruned, skipped: false };
+}
+
+async function sendFcmLegacy(
+  key: string,
+  unique: string[],
+  payload: PushPayload
+): Promise<FcmSendResult> {
+  let success = 0;
+  const invalid: string[] = [];
+  const image = notificationImageFields(payload.imageUrl);
+  const chunkSize = 500;
+  for (let i = 0; i < unique.length; i += chunkSize) {
+    const batch = unique.slice(i, i + chunkSize);
+    try {
+      const res = await fetch("https://fcm.googleapis.com/fcm/send", {
+        method: "POST",
+        headers: {
+          Authorization: `key=${key}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          registration_ids: batch,
+          priority: "high",
+          notification: {
+            title: payload.title,
+            ...((payload.body || "").trim()
+              ? { body: (payload.body || "").trim() }
+              : {}),
+            sound: "default",
+            android_channel_id: "infacts_alerts",
+            icon: FCM_BRAND_ICON,
+            color: FCM_BRAND_COLOR,
+            ...(image ? { image } : {}),
+          },
+          data: {
+            click_action: "FLUTTER_NOTIFICATION_CLICK",
+            ...(image ? { imageUrl: image } : {}),
+            ...(payload.data || {}),
+          },
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        success?: number;
+        results?: Array<{ error?: string; message_id?: string }>;
+      };
+      if (!res.ok) {
+        console.error("[fcm] legacy send failed", res.status, json);
+        continue;
+      }
+      success += json.success ?? 0;
+      (json.results ?? []).forEach((r, idx) => {
+        if (
+          r.error === "NotRegistered" ||
+          r.error === "InvalidRegistration" ||
+          r.error === "MismatchSenderId"
+        ) {
+          invalid.push(batch[idx]);
+        }
+      });
+    } catch (e) {
+      console.error("[fcm] legacy network error", e);
+    }
+  }
+
+  let pruned = 0;
+  if (invalid.length) {
+    const del = await prisma.fcmToken.deleteMany({ where: { token: { in: invalid } } });
+    pruned = del.count;
+  }
+  return { attempted: unique.length, success, pruned, skipped: false };
+}
+
+export function fcmConfigured(): boolean {
+  return !!(loadServiceAccount() || (process.env.FCM_SERVER_KEY || "").trim());
+}
+
+async function tokensForUsers(userIds: string[]) {
+  if (userIds.length === 0) return [] as string[];
+  const rows = await prisma.fcmToken.findMany({
+    where: { userId: { in: userIds } },
+    select: { token: true },
+  });
+  return rows.map((r) => r.token);
+}
+
+function asStringData(data?: Prisma.InputJsonValue): Record<string, string> | undefined {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(data as Record<string, unknown>)) {
+    if (v == null) continue;
+    out[k] = typeof v === "string" ? v : String(v);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** In-app notification fan-out + FCM push to registered device tokens. */
+export async function broadcast(opts: {
+  kind: NotificationKind;
+  title: string;
+  body?: string;
+  data?: Prisma.InputJsonValue;
+  imageUrl?: string | null;
+  limit?: number;
+}): Promise<{ users: number; attempted: number; success: number; skipped: boolean; pruned: number }> {
+  const strData = asStringData(opts.data) || {};
+  const imageUrl = absolutePushImage(opts.imageUrl, strData.imageUrl, strData.heroUrl);
+  if (imageUrl) strData.imageUrl = imageUrl;
+  const notifData: Prisma.InputJsonValue | undefined = Object.keys(strData).length
+    ? strData
+    : opts.data === undefined
+      ? undefined
+      : (opts.data as Prisma.InputJsonValue);
+
+  const users = await prisma.user.findMany({
+    where: { guest: false },
+    select: { id: true },
+    take: opts.limit ?? 5000,
+  });
+  if (users.length > 0) {
+    await prisma.notification.createMany({
+      data: users.map((u) => ({
+        userId: u.id,
+        kind: opts.kind,
+        title: opts.title,
+        body: opts.body,
+        ...(notifData !== undefined ? { data: notifData } : {}),
+      })),
+    });
+  }
+
+  const tokenRows = await prisma.fcmToken.findMany({
+    orderBy: { createdAt: "desc" },
+    take: opts.limit ?? 10000,
+    select: { token: true },
+  });
+  const fcm = await sendFcmToTokens(
+    tokenRows.map((t) => t.token),
+    {
+      title: opts.title,
+      body: opts.body,
+      imageUrl,
+      data: Object.keys(strData).length ? strData : undefined,
+    }
+  );
+  if (fcm.skipped) {
+    console.warn("[fcm] no service account / FCM_SERVER_KEY — in-app only");
+  } else {
+    console.info(
+      `[fcm] broadcast attempted=${fcm.attempted} success=${fcm.success} pruned=${fcm.pruned}`,
+    );
+  }
+
+  return {
+    users: users.length,
+    attempted: fcm.attempted,
+    success: fcm.success,
+    skipped: fcm.skipped,
+    pruned: fcm.pruned,
+  };
+}
+
+type StoryEditionLite = { language: string; headline: string; body?: string | null };
+
+function normalizeLang(code: string | null | undefined): string {
+  const c = (code || "en").trim().toLowerCase();
+  if (c === "te" || c === "hi" || c === "ta" || c === "kn" || c === "en") return c;
+  return "en";
+}
+
+/** Headline for [lang] only — no cross-language fallback (user gets their chosen lang only). */
+function headlineForLang(
+  editions: StoryEditionLite[],
+  lang: string,
+  breaking: boolean
+): string | null {
+  const e = editions.find((x) => normalizeLang(x.language) === lang);
+  const h = e?.headline?.trim();
+  if (!h) return null;
+  return breaking ? `Breaking: ${h}` : h;
+}
+
+function filterThrottledTokens(tokens: string[], now: number): { send: string[]; skipped: number } {
+  const windowMs = newsThrottleMs();
+  const send: string[] = [];
+  let skipped = 0;
+  for (const t of tokens) {
+    const last = lastNewsPushByToken.get(t) ?? 0;
+    if (now - last < windowMs) {
+      skipped += 1;
+      continue;
+    }
+    send.push(t);
+  }
+  return { send, skipped };
+}
+
+function markTokensPushed(tokens: string[], now: number) {
+  for (const t of tokens) lastNewsPushByToken.set(t, now);
+  // Bound memory
+  const windowMs = newsThrottleMs();
+  if (lastNewsPushByToken.size > 50_000) {
+    for (const [k, v] of lastNewsPushByToken) {
+      if (now - v > windowMs * 2) lastNewsPushByToken.delete(k);
+    }
+  }
+}
+
+/**
+ * Publish push: one FCM send per user-language group using that language's edition.
+ * Users only receive the push for their chosen language (no cross-lang fallback).
+ * BREAKING / immediate: send now. Otherwise NEWS digests (3+ in 5m) + throttle (1/2m).
+ */
+export async function broadcastStoryPush(opts: {
+  storyId: string;
+  editions: StoryEditionLite[];
+  breaking?: boolean;
+  /** Skip digest window — send FCM in this process (required for cron / afterPublish). */
+  immediate?: boolean;
+  kind: NotificationKind;
+  data?: Prisma.InputJsonValue;
+  imageUrl?: string | null;
+  limit?: number;
+}): Promise<{ languages: string[]; attempted: number; success: number; skipped: boolean }> {
+  const breaking = !!opts.breaking;
+  const imageUrl = absolutePushImage(opts.imageUrl);
+
+  if (breaking || opts.immediate) {
+    // Immediate drip / desk publish: do not throttle — rate is PUBLISH_DUE_LIMIT / minute.
+    const result = await sendStoryPushNow({
+      ...opts,
+      imageUrl,
+      breaking,
+      applyThrottle: false,
+    });
+    return { ...result, skipped: !fcmConfigured() };
+  }
+
+  // NEWS: queue into per-language digest windows (edition languages present).
+  const langs = [
+    ...new Set(
+      opts.editions
+        .map((e) => normalizeLang(e.language))
+        .filter((lang) => headlineForLang(opts.editions, lang, false))
+    ),
+  ];
+  if (langs.length === 0) {
+    return { languages: [], attempted: 0, success: 0, skipped: !fcmConfigured() };
+  }
+
+  const now = Date.now();
+  for (const lang of langs) {
+    let bucket = digestByLang.get(lang);
+    if (!bucket || now - bucket.startedAt > DIGEST_WINDOW_MS || bucket.flushed) {
+      if (bucket?.timer) clearTimeout(bucket.timer);
+      bucket = { startedAt: now, stories: [], timer: null, flushed: false };
+      digestByLang.set(lang, bucket);
+    }
+    // Dedupe by storyId (keep latest payload) so re-publish cannot double-queue.
+    bucket.stories = bucket.stories.filter((x) => x.storyId !== opts.storyId);
+    bucket.stories.push({
+      storyId: opts.storyId,
+      editions: opts.editions,
+      imageUrl,
+      kind: opts.kind,
+    });
+
+    if (bucket.stories.length >= DIGEST_MIN_COUNT && !bucket.flushed) {
+      if (bucket.timer) clearTimeout(bucket.timer);
+      bucket.timer = null;
+      await flushDigestLang(lang);
+      continue;
+    }
+
+    if (!bucket.timer && !bucket.flushed) {
+      const langKey = lang;
+      bucket.timer = setTimeout(() => {
+        void flushDigestLang(langKey);
+      }, DIGEST_FLUSH_DELAY_MS);
+    }
+  }
+
+  return { languages: langs, attempted: 0, success: 0, skipped: !fcmConfigured() };
+}
+
+/**
+ * Flush queued NEWS digests now.
+ * Required for short-lived cron (`publish-due`): the 45s setTimeout never runs if the
+ * process exits immediately after queueing.
+ */
+export async function flushPendingStoryDigests(): Promise<void> {
+  const langs = [...digestByLang.keys()];
+  for (const lang of langs) {
+    await flushDigestLang(lang);
+  }
+}
+
+async function flushDigestLang(lang: string) {
+  const bucket = digestByLang.get(lang);
+  if (!bucket || bucket.flushed) return;
+  // Claim so concurrent flushers skip; restore on send failure.
+  bucket.flushed = true;
+  if (bucket.timer) {
+    clearTimeout(bucket.timer);
+    bucket.timer = null;
+  }
+  // Final dedupe by storyId before send.
+  const byId = new Map<string, (typeof bucket.stories)[number]>();
+  for (const s of bucket.stories) byId.set(s.storyId, s);
+  const stories = [...byId.values()];
+  const startedAt = bucket.startedAt;
+  digestByLang.delete(lang);
+  if (stories.length === 0) return;
+
+  try {
+    if (stories.length >= DIGEST_MIN_COUNT) {
+      const n = stories.length;
+      const last = stories[stories.length - 1];
+      const title = `${n} new stories`;
+      const data: Prisma.InputJsonValue = {
+        storyId: last.storyId,
+        digest: "1",
+        count: String(n),
+        ...(last.imageUrl ? { imageUrl: String(last.imageUrl) } : {}),
+      };
+      console.info(`[fcm] digest lang=${lang} count=${n}`);
+      await sendStoryPushNow({
+        storyId: last.storyId,
+        editions: [{ language: lang, headline: title }],
+        breaking: false,
+        kind: last.kind,
+        data,
+        imageUrl: last.imageUrl,
+        applyThrottle: true,
+        forceTitleByLang: { [lang]: title },
+        // Only users who chose this language — never fan out to other prefs.
+        onlyLang: lang,
+      });
+      return;
+    }
+
+    // 1–2 stories in window: send individually (throttled).
+    for (const s of stories) {
+      await sendStoryPushNow({
+        storyId: s.storyId,
+        editions: s.editions,
+        breaking: false,
+        kind: s.kind,
+        data: {
+          storyId: s.storyId,
+          ...(s.imageUrl ? { imageUrl: String(s.imageUrl) } : {}),
+        },
+        imageUrl: s.imageUrl,
+        applyThrottle: true,
+        onlyLang: lang,
+      });
+    }
+  } catch (e) {
+    console.error(`[fcm] digest flush failed lang=${lang}`, e);
+    const existing = digestByLang.get(lang);
+    if (existing && !existing.flushed) {
+      for (const s of stories) {
+        existing.stories = existing.stories.filter((x) => x.storyId !== s.storyId);
+        existing.stories.push(s);
+      }
+    } else {
+      digestByLang.set(lang, {
+        startedAt,
+        stories: [...stories],
+        timer: null,
+        flushed: false,
+      });
+    }
+  }
+}
+
+async function sendStoryPushNow(opts: {
+  storyId: string;
+  editions: StoryEditionLite[];
+  breaking?: boolean;
+  kind: NotificationKind;
+  data?: Prisma.InputJsonValue;
+  imageUrl?: string | null;
+  limit?: number;
+  applyThrottle?: boolean;
+  forceTitleByLang?: Record<string, string>;
+  onlyLang?: string;
+}): Promise<{ languages: string[]; attempted: number; success: number }> {
+  const breaking = !!opts.breaking;
+  const data = asStringData(opts.data) || {};
+  if (!data.storyId) data.storyId = opts.storyId;
+  const imageUrl = absolutePushImage(opts.imageUrl, data.imageUrl, data.heroUrl);
+  if (imageUrl) data.imageUrl = imageUrl;
+  else delete data.imageUrl;
+  const limit = opts.limit ?? 10000;
+  const now = Date.now();
+
+  const tokenRows = await prisma.fcmToken.findMany({
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    select: {
+      token: true,
+      user: { select: { id: true, language: true, guest: true } },
+    },
+  });
+
+  // Group tokens by each user's chosen language — never send other langs to them.
+  const byLang = new Map<string, { tokens: string[]; userIds: string[] }>();
+  for (const row of tokenRows) {
+    const lang = normalizeLang(row.user?.language);
+    if (opts.onlyLang && lang !== opts.onlyLang) continue;
+    let bucket = byLang.get(lang);
+    if (!bucket) {
+      bucket = { tokens: [], userIds: [] };
+      byLang.set(lang, bucket);
+    }
+    if (row.token) bucket.tokens.push(row.token);
+    if (row.user && !row.user.guest) bucket.userIds.push(row.user.id);
+  }
+
+  let attempted = 0;
+  let success = 0;
+  const sentLangs: string[] = [];
+
+  for (const [lang, bucket] of byLang) {
+    // Exact language match only (no cross-language headline fallback).
+    const title =
+      opts.forceTitleByLang?.[lang] ?? headlineForLang(opts.editions, lang, breaking);
+    if (!title) continue;
+
+    const notifData: Prisma.InputJsonValue = {
+      storyId: opts.storyId,
+      ...(imageUrl ? { imageUrl: String(imageUrl) } : {}),
+      ...(data.digest ? { digest: data.digest, count: data.count } : {}),
+    };
+
+    const uniqueUsers = [...new Set(bucket.userIds)];
+    if (uniqueUsers.length) {
+      await prisma.notification.createMany({
+        data: uniqueUsers.map((userId) => ({
+          userId,
+          kind: opts.kind,
+          title: title.slice(0, 200),
+          body: null,
+          data: notifData,
+        })),
+      });
+    }
+
+    let uniqueTokens = [...new Set(bucket.tokens.filter(Boolean))];
+    if (opts.applyThrottle) {
+      const filtered = filterThrottledTokens(uniqueTokens, now);
+      if (filtered.skipped) {
+        console.info(
+          `[fcm] throttle skip lang=${lang} tokens=${filtered.skipped} story=${opts.storyId}`
+        );
+      }
+      uniqueTokens = filtered.send;
+    }
+
+    if (uniqueTokens.length === 0) {
+      sentLangs.push(lang);
+      continue;
+    }
+
+    // Headline-only tray — no description body.
+    const fcm = await sendFcmToTokens(uniqueTokens, {
+      title,
+      imageUrl,
+      data,
+    });
+    if (opts.applyThrottle && fcm.success > 0) {
+      markTokensPushed(uniqueTokens, now);
+    }
+    attempted += fcm.attempted;
+    success += fcm.success;
+    sentLangs.push(lang);
+    if (fcm.skipped) {
+      console.warn(`[fcm] skipped lang=${lang} (no credentials)`);
+    }
+  }
+
+  return { languages: sentLangs, attempted, success };
+}
+
+export async function notifyUser(
+  userId: string,
+  kind: NotificationKind,
+  title: string,
+  body?: string,
+  data?: Prisma.InputJsonValue
+) {
+  const row = await prisma.notification.create({
+    data: { userId, kind, title, body, data },
+  });
+  const tokens = await tokensForUsers([userId]);
+  const str = asStringData(data) || {};
+  const imageUrl = absolutePushImage(str.imageUrl, str.heroUrl);
+  if (imageUrl) str.imageUrl = imageUrl;
+  await sendFcmToTokens(tokens, {
+    title,
+    body,
+    imageUrl,
+    data: Object.keys(str).length ? str : undefined,
+  });
+  return row;
+}

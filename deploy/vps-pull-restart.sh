@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Run on the VPS after git push to main.
+set -euo pipefail
+cd /var/www/infacts
+git pull origin main
+cd apps/web
+npm ci
+npm run build
+pm2 restart infacts-web
+
+# Ensure CLI crons exist (idempotent append if missing)
+CRON_PUB='* * * * * cd /var/www/infacts/apps/web && npm run jobs:publish-due >> /var/log/infacts-publish.log 2>&1'
+CRON_PROC='*/2 * * * * cd /var/www/infacts/apps/web && npm run jobs:process-auto-content >> /var/log/infacts-auto.log 2>&1'
+CRON_ING='7-59/15 * * * * cd /var/www/infacts/apps/web && npm run jobs:ingest-feeds >> /var/log/infacts-ingest.log 2>&1'
+TMP=$(mktemp)
+crontab -l 2>/dev/null >"$TMP" || true
+grep -Fqx "$CRON_PUB" "$TMP" || echo "$CRON_PUB" >>"$TMP"
+grep -Fqx "$CRON_PROC" "$TMP" || echo "$CRON_PROC" >>"$TMP"
+grep -Fqx "$CRON_ING" "$TMP" || echo "$CRON_ING" >>"$TMP"
+crontab "$TMP"
+rm -f "$TMP"
+
+# Prefer canonical FCM filename if only the double-.json copy exists
+if [[ ! -f secrets/firebase-adminsdk.json && -f secrets/firebase-adminsdk.json.json ]]; then
+  cp -f secrets/firebase-adminsdk.json.json secrets/firebase-adminsdk.json
+fi
+
+# OTP auto-on: clear AUTH_OTP_ENABLED=false so MSG91/SMS keys enable OTP
+if grep -qE '^AUTH_OTP_ENABLED="?false"?' .env 2>/dev/null; then
+  if grep -qE '^(MSG91_AUTH_KEY|SMS_API_KEY)="?[^"]+' .env; then
+    sed -i 's/^AUTH_OTP_ENABLED=.*/AUTH_OTP_ENABLED=""/' .env
+    echo "OTP: switched to auto (SMS keys present)"
+  fi
+fi
+
+# Ensure CRON_SECRET exists for HTTP cron backup
+if ! grep -qE '^CRON_SECRET=.+' .env 2>/dev/null; then
+  SECRET=$(openssl rand -hex 24)
+  echo "CRON_SECRET=\"$SECRET\"" >> .env
+  echo "CRON_SECRET generated — use for HTTP cron Authorization Bearer"
+fi
+
+npm run check:launch || true
+echo DEPLOY_OK
+echo "HTTP cron examples (after CRON_SECRET is set):"
+echo "  curl -fsS -H \"Authorization: Bearer \$CRON_SECRET\" https://api.infacts.net/api/v1/cron/publish-due"

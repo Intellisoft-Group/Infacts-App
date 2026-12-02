@@ -1,0 +1,318 @@
+"use client";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { adminApi, call, csrfHeaders, useToast } from "./client";
+import type { Fld } from "./ResourceManager";
+import { PageHeader } from "./ui";
+import StoryCard from "../StoryCard";
+
+export const FORMAT_LABEL: Record<string, string> = {
+  SPONSORED_CARD: "Sponsored card",
+  VIDEO: "Video ad",
+  CAROUSEL: "Carousel",
+  LOCAL_BUSINESS: "Local business",
+  LEAD_FORM: "Lead form",
+};
+
+/** Fields for the edit modal in the campaign table */
+export const CAMPAIGN_FIELDS: Fld[] = [
+  { key: "advertiserId", label: "Advertiser", required: true, optionsFrom: { resource: "advertisers", labelKey: "name" } },
+  { key: "name", label: "Campaign name", required: true },
+  {
+    key: "format",
+    label: "Format",
+    type: "select",
+    required: true,
+    default: "SPONSORED_CARD",
+    // Only Sponsored card ships in the Reader feed today.
+    options: [{ value: "SPONSORED_CARD", label: FORMAT_LABEL.SPONSORED_CARD }],
+  },
+  {
+    key: "status",
+    label: "Status",
+    type: "select",
+    required: true,
+    default: "DRAFT",
+    options: ["DRAFT", "IN_REVIEW", "SCHEDULED", "LIVE", "PAUSED", "ENDED"].map((v) => ({ value: v, label: v.replace("_", " ") })),
+  },
+  { key: "headline", label: "Headline", full: true },
+  { key: "body", label: "Body (keep it short)", type: "textarea" },
+  { key: "imageUrl", label: "Image URL", type: "url", full: true },
+  { key: "ctaUrl", label: "CTA link", type: "url" },
+  { key: "ctaLabel", label: "CTA label", placeholder: "Learn more" },
+  {
+    key: "targetReach",
+    label: "Target reach",
+    type: "select",
+    options: ["LOCAL", "DISTRICT", "STATE", "NATIONAL"].map((v) => ({ value: v, label: v })),
+    emptyLabel: "Everywhere",
+  },
+  { key: "targetDistrict", label: "Target district" },
+  { key: "startAt", label: "Starts", type: "datetime" },
+  { key: "endAt", label: "Ends", type: "datetime" },
+  { key: "budgetInr", label: "Budget (₹)", type: "number" },
+];
+
+const PICKS: { id: string; name: string; price: string; upload: string; tint: string }[] = [
+  { id: "SPONSORED_CARD", name: "Sponsored card", price: "CPM · per 1,000 views", upload: "Upload image 1080×1920", tint: "#EFE6D8" },
+  { id: "VIDEO", name: "Video ad", price: "Per completed view", upload: "Upload video 1080×1920, 6–30 s", tint: "#D7E3F4" },
+  { id: "CAROUSEL", name: "Carousel", price: "CPC · per click", upload: "Upload 2–6 product images", tint: "#FCEFC7" },
+  { id: "LOCAL_BUSINESS", name: "Local business", price: "Per day per district", upload: "Upload shop photo; add phone, WhatsApp, map pin", tint: "#FCEFC7" },
+  { id: "LEAD_FORM", name: "Lead form", price: "CPL · per lead", upload: "Upload image and choose form fields", tint: "#E4F3F1" },
+];
+
+type Adv = { id: string; name: string };
+const toIso = (v: string) => (v ? new Date(v).toISOString() : "");
+
+export default function CampaignForm({ every = 4 }: { every?: number }) {
+  const router = useRouter();
+  const { notify, toastNode } = useToast();
+  const [advs, setAdvs] = useState<Adv[]>([]);
+  const [busy, setBusy] = useState<"" | "draft" | "review">("");
+  const [uploading, setUploading] = useState(false);
+  const [f, setF] = useState({
+    format: "SPONSORED_CARD",
+    advertiserId: "",
+    name: "",
+    headline: "",
+    body: "",
+    ctaLabel: "",
+    ctaUrl: "",
+    imageUrl: "",
+    targetReach: "",
+    targetDistrict: "",
+    startAt: "",
+    endAt: "",
+    budgetInr: "",
+  });
+  const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
+
+  useEffect(() => {
+    call<{ items: Adv[] }>("GET", `${adminApi("r/advertisers")}?limit=300`)
+      .then((r) => setAdvs(r.items))
+      .catch(() => setAdvs([]));
+  }, []);
+
+  const pick = PICKS.find((p) => p.id === f.format) ?? PICKS[0];
+  const adv = advs.find((a) => a.id === f.advertiserId);
+  const tooLong = f.headline.length > 80;
+
+  async function upload(file: File) {
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/v1/admin/media", {
+        method: "POST",
+        body: fd,
+        credentials: "same-origin",
+        headers: csrfHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Upload failed");
+      set("imageUrl", data.item.url);
+      notify("Creative uploaded");
+    } catch (e) {
+      notify((e as Error).message, true);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function submit(status: "DRAFT" | "IN_REVIEW") {
+    if (!f.advertiserId) return notify("Choose an advertiser", true);
+    if (!f.name.trim()) return notify("Give the campaign a name", true);
+    if (tooLong) return notify("Headline is over 80 characters", true);
+    setBusy(status === "DRAFT" ? "draft" : "review");
+    try {
+      await call("POST", adminApi("r/campaigns"), {
+        advertiserId: f.advertiserId,
+        name: f.name.trim(),
+        format: f.format,
+        status,
+        headline: f.headline,
+        body: f.body,
+        imageUrl: f.imageUrl,
+        ctaUrl: f.ctaUrl,
+        ctaLabel: f.ctaLabel,
+        targetReach: f.targetReach,
+        targetDistrict: f.targetDistrict,
+        startAt: toIso(f.startAt),
+        endAt: toIso(f.endAt),
+        budgetInr: f.budgetInr,
+      });
+      router.push(status === "IN_REVIEW" ? "/admin/ads?view=review" : "/admin/ads");
+      router.refresh();
+    } catch (e) {
+      notify((e as Error).message, true);
+      setBusy("");
+    }
+  }
+
+  const preview = useMemo(
+    () => ({
+      chip: "Sponsored",
+      initial: (adv?.name ?? f.name ?? "A").trim().charAt(0).toUpperCase() || "A",
+      source: adv?.name ?? "Your advertiser",
+      time: "Sponsored",
+      title: f.headline || "Your headline appears here",
+      body: f.body || "Add a short description. Keep it to a couple of lines.",
+      heroUrl: f.imageUrl || null,
+      tint: pick.tint,
+      cta: f.ctaLabel || "Learn more",
+    }),
+    [adv, f.name, f.headline, f.body, f.imageUrl, f.ctaLabel, pick.tint]
+  );
+
+  return (
+    <>
+      <PageHeader title="New campaign" crumb={[{ label: "Ads & sponsored", href: "/admin/ads" }, { label: "New campaign" }]}>
+        <button className="btn" disabled={!!busy} onClick={() => submit("DRAFT")}>
+          {busy === "draft" ? "Saving…" : "Save draft"}
+        </button>
+        <button className="btn primary" disabled={!!busy} onClick={() => submit("IN_REVIEW")}>
+          {busy === "review" ? "Sending…" : "Send for ad review"}
+        </button>
+      </PageHeader>
+
+      <div className="editor-grid">
+        <section className="editor-main">
+          <div className="card acct-card" style={{ padding: 18 }}>
+            <h2>1 · Format</h2>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
+              {PICKS.map((p) => {
+                const ready = p.id === "SPONSORED_CARD";
+                const on = p.id === f.format;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    aria-pressed={on}
+                    disabled={!ready}
+                    title={ready ? undefined : "Not in feed yet"}
+                    onClick={() => ready && set("format", p.id)}
+                    style={{
+                      textAlign: "left",
+                      border: `2px solid ${on ? "var(--brand)" : "var(--line)"}`,
+                      background: on ? "#FDF6F4" : "#fff",
+                      borderRadius: 12,
+                      padding: 12,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 3,
+                      color: "var(--ink)",
+                      cursor: ready ? "pointer" : "not-allowed",
+                      font: "inherit",
+                      opacity: ready ? 1 : 0.55,
+                    }}
+                  >
+                    <span style={{ fontSize: 14, fontWeight: 700 }}>{p.name}</span>
+                    <span style={{ fontSize: 12, color: "var(--grey-600)" }}>{ready ? p.price : "Not in feed yet"}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="card acct-card" style={{ padding: 18 }}>
+            <h2>2 · Advertiser &amp; creative</h2>
+            <div className="form-grid">
+              <label className="field">
+                <span className="label">Advertiser</span>
+                <select className="select" value={f.advertiserId} onChange={(e) => set("advertiserId", e.target.value)}>
+                  <option value="">{advs.length ? "Select…" : "No advertisers yet"}</option>
+                  {advs.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span className="label">Campaign name</span>
+                <input className="input" value={f.name} maxLength={120} onChange={(e) => set("name", e.target.value)} placeholder="Festive sale" />
+              </label>
+              <label className="field">
+                <span className="label">Headline (max 80)</span>
+                <input className="input" value={f.headline} onChange={(e) => set("headline", e.target.value)} placeholder="Festive sale: up to 40% off silk sarees" aria-invalid={tooLong} />
+                <span className={`count${tooLong ? " over" : ""}`}>{f.headline.length}/80</span>
+              </label>
+              <label className="field">
+                <span className="label">Button text</span>
+                <input className="input" value={f.ctaLabel} maxLength={40} onChange={(e) => set("ctaLabel", e.target.value)} placeholder="Shop the sale" />
+              </label>
+              <label className="field full">
+                <span className="label">Button link</span>
+                <input className="input" type="url" value={f.ctaUrl} onChange={(e) => set("ctaUrl", e.target.value)} placeholder="https://" />
+              </label>
+              <label className="field full">
+                <span className="label">Short description</span>
+                <textarea className="textarea" value={f.body} maxLength={400} onChange={(e) => set("body", e.target.value)} />
+              </label>
+              <div className="field full">
+                <div className="dropzone" style={{ minHeight: 84 }}>
+                  <b>{uploading ? "Uploading…" : f.imageUrl ? "Creative added ✓" : pick.upload}</b>
+                  <span>
+                    Checked by the ad desk before going live ·{" "}
+                    <label>
+                      choose file
+                      <input type="file" accept="image/*,video/*" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+                    </label>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="card acct-card" style={{ padding: 18 }}>
+            <h2>3 · Targeting, schedule &amp; budget</h2>
+            <div className="form-grid">
+              <label className="field">
+                <span className="label">Reach</span>
+                <select className="select" value={f.targetReach} onChange={(e) => set("targetReach", e.target.value)}>
+                  <option value="">Everywhere</option>
+                  <option value="LOCAL">Local</option>
+                  <option value="DISTRICT">District</option>
+                  <option value="STATE">State</option>
+                  <option value="NATIONAL">National</option>
+                </select>
+              </label>
+              <label className="field">
+                <span className="label">District / place</span>
+                <input className="input" value={f.targetDistrict} onChange={(e) => set("targetDistrict", e.target.value)} placeholder="All Andhra Pradesh" />
+              </label>
+              <label className="field">
+                <span className="label">Start</span>
+                <input className="input" type="datetime-local" value={f.startAt} onChange={(e) => set("startAt", e.target.value)} />
+              </label>
+              <label className="field">
+                <span className="label">End</span>
+                <input className="input" type="datetime-local" value={f.endAt} onChange={(e) => set("endAt", e.target.value)} />
+              </label>
+              <label className="field">
+                <span className="label">Budget (₹)</span>
+                <input className="input" type="number" min={0} step="any" value={f.budgetInr} onChange={(e) => set("budgetInr", e.target.value)} />
+              </label>
+            </div>
+            <span style={{ fontSize: 13, color: "var(--grey-700)" }}>
+              Pricing: <b>{pick.price}</b>
+            </span>
+          </div>
+        </section>
+
+        <aside className="editor-side" style={{ alignItems: "center" }}>
+          <span style={{ alignSelf: "stretch", fontSize: 13, fontWeight: 700, letterSpacing: "0.05em", color: "var(--grey-600)" }}>PREVIEW IN FEED</span>
+          <div className="phone">
+            <div className="phone-screen">
+              <div className="phone-scale">
+                <StoryCard item={preview} />
+              </div>
+            </div>
+          </div>
+          <span style={{ fontSize: 12.5, color: "var(--grey-600)", textAlign: "center" }}>Shows after every {every}th card.</span>
+        </aside>
+      </div>
+      {toastNode}
+    </>
+  );
+}

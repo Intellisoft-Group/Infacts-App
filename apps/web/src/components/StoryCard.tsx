@@ -1,0 +1,151 @@
+import DelayedHeroImg from "@/components/DelayedHeroImg";
+import { Icon } from "@/components/admin/ui";
+
+export type StoryCardItem = {
+  chip: string;
+  breaking?: boolean;
+  initial: string;
+  source: string;
+  /** Role / designation under author on hero strip */
+  designation?: string | null;
+  verified?: boolean;
+  contributor?: boolean;
+  time: string;
+  /** Absolute date e.g. 30 November 2026 */
+  dateLabel?: string;
+  title: string;
+  body: string;
+  heroUrl?: string | null;
+  /** Place name on hero (no PIN) */
+  location?: string | null;
+  /** hero tint when there is no image */
+  tint?: string;
+  lang?: string;
+  readHref?: string;
+  /** sponsored card: footer button label replaces "Read full story" */
+  cta?: string;
+};
+
+export function VerifiedTick({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" role="img" aria-label="Verified Infacts staff">
+      <path
+        fill="#1A73E8"
+        d="M12.0 0.8 L14.4 2.9 L17.6 2.3 L18.6 5.4 L21.7 6.4 L21.1 9.6 L23.2 12.0 L21.1 14.4 L21.7 17.6 L18.6 18.6 L17.6 21.7 L14.4 21.1 L12.0 23.2 L9.6 21.1 L6.4 21.7 L5.4 18.6 L2.3 17.6 L2.9 14.4 L0.8 12.0 L2.9 9.6 L2.3 6.4 L5.4 5.4 L6.4 2.3 L9.6 2.9Z"
+      />
+      <path d="M7.6 12.3l3 3 5.8-6" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function placeOnly(raw?: string | null) {
+  let s = (raw || "").trim();
+  if (!s) return "";
+  s = s.replace(/\s*[-–—,]?\s*\d{6}\s*$/, "").trim();
+  if (s.includes("›")) s = s.split("›").pop()!.trim();
+  else if (s.includes(">")) s = s.split(">").pop()!.trim();
+  return s.replace(/\s*[-–—,]?\s*\d{6}\s*$/, "").trim();
+}
+
+const CARD_MAX_WORDS = 60;
+
+function wordsOf(text: string) {
+  return text.trim().split(/\s+/).filter(Boolean);
+}
+
+/** Trim body so headline+body stay ≤ 60 words (matches Reader / server budget). */
+function fitCardBody(headline: string, body: string, maxTotal = CARD_MAX_WORDS) {
+  const head = wordsOf(headline);
+  const bodyWords = wordsOf(body);
+  const budget = Math.max(0, maxTotal - head.length);
+  if (bodyWords.length <= budget) return body.trim();
+  if (budget === 0) return "";
+  return `${bodyWords.slice(0, budget).join(" ")}…`;
+}
+
+/** Desk live preview — matches Flutter FeedCard (Card.dc.html). */
+export default function StoryCard({ item }: { item: StoryCardItem }) {
+  const placeLabel = item.breaking ? "BREAKING" : placeOnly(item.location);
+  const readHref = (item.readHref || "").trim();
+  const showRead = Boolean(readHref || item.cta);
+  const dateLabel = item.dateLabel || "";
+  const body = fitCardBody(item.title, item.body);
+
+  return (
+    <article className="scard" lang={item.lang}>
+      <div className="scard-hero">
+        <DelayedHeroImg src={item.heroUrl} tint={item.tint} />
+        <div className="scard-hero-fade" aria-hidden="true" />
+        <div className="scard-hero-meta">
+          <div className="scard-hero-author">
+            <span className="scard-ini light">{item.initial}</span>
+            <span className="scard-hero-author-text">
+              <span className="scard-src light">
+                {item.source}
+                {item.verified && <VerifiedTick size={14} />}
+              </span>
+              {item.designation ? <span className="scard-role">{item.designation}</span> : null}
+            </span>
+          </div>
+          {placeLabel ? (
+            <span className="scard-place">
+              <Icon name="pin" size={13} />
+              {placeLabel}
+            </span>
+          ) : null}
+        </div>
+      </div>
+      {item.breaking && <div className="scard-bar" />}
+      <div className="scard-body">
+        <h2>{item.title}</h2>
+        <p>{body}</p>
+        {(showRead || dateLabel || item.time) && (
+          <div className="scard-date-row">
+            {showRead ? (
+              readHref ? (
+                <a href={readHref} className="scard-read">
+                  <Icon name="external" size={16} />
+                  <span>{item.cta ?? "Read full story"}</span>
+                </a>
+              ) : (
+                <span className="scard-read">
+                  <Icon name="external" size={16} />
+                  <span>{item.cta ?? "Read full story"}</span>
+                </span>
+              )
+            ) : item.time ? (
+              <span className="scard-date" style={{ fontWeight: 500 }}>
+                {item.time}
+              </span>
+            ) : (
+              <span />
+            )}
+            {dateLabel ? <span className="scard-date">{dateLabel}</span> : null}
+          </div>
+        )}
+      </div>
+      <footer className="scard-foot">
+        <div className="ico" role="group" aria-label="Story actions">
+          <span title="Like" aria-label="Like">
+            <Icon name="like" size={20} />
+          </span>
+          <span title="Dislike" aria-label="Dislike">
+            <Icon name="dislike" size={20} />
+          </span>
+          <span title="Comments" aria-label="Comments">
+            <Icon name="message" size={20} />
+          </span>
+          <span title="Save" aria-label="Save">
+            <Icon name="bookmark" size={20} />
+          </span>
+          <span title="Share" aria-label="Share">
+            <Icon name="share" size={20} />
+          </span>
+          <span title="More" aria-label="More" style={{ width: 32, flex: "0 0 32px" }}>
+            <Icon name="more" size={18} />
+          </span>
+        </div>
+      </footer>
+    </article>
+  );
+}

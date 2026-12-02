@@ -1,0 +1,213 @@
+"use client";
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { useCallback, useEffect, useState } from "react";
+import { call, useToast } from "./client";
+import { Badge, EmptyState, Icon, fmtDate, fmtNum } from "./ui";
+
+export default function UsersTable({
+  canEdit,
+  readersOnly = false,
+}: {
+  canEdit: boolean;
+  /** When true, only READER accounts (App users page). */
+  readersOnly?: boolean;
+}) {
+  const [items, setItems] = useState<any[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [q, setQ] = useState("");
+  const [kind, setKind] = useState(readersOnly ? "READER" : "");
+  const [guest, setGuest] = useState("0");
+  const { notify, toastNode } = useToast();
+  const limit = 30;
+
+  const load = useCallback(async () => {
+    const qs = new URLSearchParams({ page: String(page), limit: String(limit), guest });
+    if (q) qs.set("q", q);
+    const kindFilter = readersOnly ? "READER" : kind;
+    if (kindFilter) qs.set("kind", kindFilter);
+    try {
+      const r = await call<{ items: any[]; total: number }>("GET", `/api/v1/admin/users?${qs}`);
+      setItems(r.items);
+      setTotal(r.total);
+    } catch (e) {
+      notify((e as Error).message, true);
+    }
+  }, [page, q, kind, guest, notify, readersOnly]);
+
+  useEffect(() => {
+    const t = setTimeout(load, q ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [load, q]);
+
+  async function patch(id: string, body: Record<string, unknown>, ok: string) {
+    try {
+      await call("PATCH", `/api/v1/admin/users/${id}`, body);
+      notify(ok);
+      load();
+    } catch (e) {
+      notify((e as Error).message, true);
+    }
+  }
+
+  async function showPhoneHistory(id: string) {
+    try {
+      const r = await call<{ item: { phone: string | null; phoneHistory: { oldPhone: string | null; newPhone: string; reason: string; createdAt: string }[] } }>(
+        "GET",
+        `/api/v1/admin/users/${id}`
+      );
+      const lines = (r.item.phoneHistory ?? []).map(
+        (h) => `${fmtDate(h.createdAt, false)} · ${h.reason} · ${(h.oldPhone ?? "—")} → ${h.newPhone}`
+      );
+      window.alert(
+        `Current: ${r.item.phone ?? "—"}\n\nPhone history:\n${lines.length ? lines.join("\n") : "(none yet)"}`
+      );
+    } catch (e) {
+      notify((e as Error).message, true);
+    }
+  }
+
+  const pages = Math.max(1, Math.ceil(total / limit));
+  return (
+    <div className="card">
+      <div className="toolbar">
+        <label className="dash-search" style={{ flex: "1 1 260px", maxWidth: 380 }}>
+          <Icon name="search" />
+          <input
+            aria-label="Search users"
+            placeholder="Search by name, last 4 digits or user ID"
+            value={q}
+            onChange={(e) => {
+              setPage(1);
+              setQ(e.target.value);
+            }}
+          />
+        </label>
+        {!readersOnly && (
+          <select
+            className="select"
+            aria-label="Kind"
+            value={kind}
+            onChange={(e) => {
+              setPage(1);
+              setKind(e.target.value);
+            }}
+          >
+            <option value="">All kinds</option>
+            <option>READER</option>
+            <option>CONTRIBUTOR</option>
+            <option>STAFF</option>
+          </select>
+        )}
+        <select
+          className="select"
+          aria-label="Status"
+          value={guest}
+          onChange={(e) => {
+            setPage(1);
+            setGuest(e.target.value);
+          }}
+        >
+          <option value="0">Registered</option>
+          <option value="1">Guests</option>
+          <option value="">All</option>
+        </select>
+        <div className="spacer" />
+        <span className="muted small">{fmtNum(total)} {readersOnly ? "readers" : "users"}</span>
+      </div>
+      <div className="table-wrap">
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Kind</th>
+              <th>Phone</th>
+              <th>Last login</th>
+              <th>Language</th>
+              <th>Area</th>
+              <th className="num">Likes</th>
+              <th className="num">Saves</th>
+              <th className="num">Read</th>
+              <th>Joined</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((u) => (
+              <tr key={u.id}>
+                <td>
+                  <div className="cell-title">{u.name ?? (u.guest ? "Guest" : "—")}</div>
+                  <div className="cell-sub">{u.id}</div>
+                </td>
+                <td>
+                  <Badge tone={u.kind === "STAFF" ? "info" : u.kind === "CONTRIBUTOR" ? "brand" : ""}>{u.kind}</Badge>
+                </td>
+                <td>
+                  <div className="cell-title muted">{u.phone ? String(u.phone) : u.email ?? "—"}</div>
+                  {u.lastLoginPhone && u.lastLoginPhone !== u.phone && (
+                    <div className="cell-sub">Login {String(u.lastLoginPhone)}</div>
+                  )}
+                </td>
+                <td className="small muted">{u.lastLoginAt ? fmtDate(u.lastLoginAt, false) : "—"}</td>
+                <td>{String(u.language ?? "").toUpperCase()}</td>
+                <td>{u.location?.name ?? "—"}</td>
+                <td className="num">{u._count.likes}</td>
+                <td className="num">{u._count.saves}</td>
+                <td className="num">{u._count.history}</td>
+                <td className="small muted">{fmtDate(u.createdAt, false)}</td>
+                <td>
+                  <div className="row-actions">
+                    <button className="btn sm" type="button" onClick={() => showPhoneHistory(u.id)}>
+                      Phones
+                    </button>
+                    {canEdit && u.kind !== "STAFF" && (
+                      <>
+                        <button
+                          className="btn sm danger"
+                          onClick={async () => {
+                            if (!window.confirm("Delete this user and their activity?")) return;
+                            try {
+                              await call("DELETE", `/api/v1/admin/users/${u.id}`);
+                              notify("User deleted");
+                              load();
+                            } catch (e) {
+                              notify((e as Error).message, true);
+                            }
+                          }}
+                        >
+                          Delete
+                        </button>
+                        {u.kind === "CONTRIBUTOR" && (
+                          <button className="btn sm" onClick={() => patch(u.id, { kind: "READER" }, "Demoted to reader")}>
+                            Make reader
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {items.length === 0 && <EmptyState title="No users match" />}
+      </div>
+      {pages > 1 && (
+        <div className="pager">
+          <span>
+            Page {page} of {pages}
+          </span>
+          <div className="actions">
+            <button className="btn sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+              ← Prev
+            </button>
+            <button className="btn sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>
+              Next →
+            </button>
+          </div>
+        </div>
+      )}
+      {toastNode}
+    </div>
+  );
+}

@@ -1,0 +1,61 @@
+node_modules/
+.next/
+dist/
+build/
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.tsbuildinfo
+.gradle-home/
+*.iml
+.idea/
+.vscode/
+*.log
+.env
+.env.local
+.env.*.local
+# Keep templates:
+!.env.example
+!apps/web/.env.example
+!apps/web/.env.production.example
+# Uploaded / local media files only — not app routes named "media"
+/media/
+apps/web/media/
+apps/web/.data/
+apps/web/data/cache/
+apps/web/prisma/dev.db
+apps/web/prisma/dev.db-journal
+apps/web/prisma/*.db
+apps/web/prisma/*.db-journal
+coverage/
+*.pyc
+.DS_Store
+Thumbs.db
+*.jks
+*.keystore
+**/key.properties
+ios/Pods/
+android/.gradle/
+android/local.properties
+**/local.properties
+# Local secrets / tooling
+apps/web/.env
+*.pem
+.cursor/
+agent-tools/
+.tools/
+releases/
+.pub-cache/
+# Local APK / signing artifacts (never publish)
+/APP/
+*.apk
+
+# Not deployed on VPS (Flutter apps stay on local/dev machines)
+apps/reader/
+apps/reporter/
+packages/flutter_core/
+design/
+infacts-design/
