@@ -108,7 +108,7 @@ export async function buildFeed(opts: {
     editions: { select: { language: true } },
   } as const;
 
-  // Rank: location reverse path → viewCount → publishedAt (never updatedAt / ingest time).
+  // Rank: publishedAt desc first (latest on top), then proximity → viewCount.
   const recentPool = await prisma.story.findMany({
     where,
     orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
@@ -145,11 +145,11 @@ export async function buildFeed(opts: {
   });
 
   ranked.sort((a, b) => {
-    if (a.score !== b.score) return a.score - b.score;
-    if (b.viewCount !== a.viewCount) return b.viewCount - a.viewCount;
     const ta = a.publishedAt?.getTime() ?? 0;
     const tb = b.publishedAt?.getTime() ?? 0;
     if (tb !== ta) return tb - ta;
+    if (a.score !== b.score) return a.score - b.score;
+    if (b.viewCount !== a.viewCount) return b.viewCount - a.viewCount;
     return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
   });
 

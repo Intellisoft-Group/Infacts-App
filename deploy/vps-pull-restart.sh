@@ -33,11 +33,23 @@ if grep -qE '^AUTH_OTP_ENABLED="?false"?' .env 2>/dev/null; then
   fi
 fi
 
-# Ensure CRON_SECRET exists for HTTP cron backup
+# Ensure CRON_SECRET exists for HTTP cron backup.
+# CLI jobs (crontab npm run jobs:*) require the same value as CRON_JOB_TOKEN —
+# otherwise assertCronAllowed throws "CRON_SECRET mismatch" and publish stops.
 if ! grep -qE '^CRON_SECRET=.+' .env 2>/dev/null; then
   SECRET=$(openssl rand -hex 24)
   echo "CRON_SECRET=\"$SECRET\"" >> .env
   echo "CRON_SECRET generated — use for HTTP cron Authorization Bearer"
+fi
+# Mirror secret → token so crontab CLI jobs are allowed.
+CRON_VAL=$(grep -E '^CRON_SECRET=' .env | head -1 | sed 's/^CRON_SECRET=//' | tr -d '"' | tr -d "'")
+if [[ -n "${CRON_VAL}" ]]; then
+  if grep -qE '^CRON_JOB_TOKEN=' .env 2>/dev/null; then
+    sed -i "s|^CRON_JOB_TOKEN=.*|CRON_JOB_TOKEN=\"${CRON_VAL}\"|" .env
+  else
+    echo "CRON_JOB_TOKEN=\"${CRON_VAL}\"" >> .env
+  fi
+  echo "CRON_JOB_TOKEN synced to CRON_SECRET (CLI cron jobs unblocked)"
 fi
 
 npm run check:launch || true
