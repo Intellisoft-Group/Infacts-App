@@ -1,5 +1,6 @@
 import DelayedHeroImg from "@/components/DelayedHeroImg";
 import { Icon } from "@/components/admin/ui";
+import { fitCardBodyDisplay } from "@/lib/card-budget";
 
 export type StoryCardItem = {
   chip: string;
@@ -47,20 +48,23 @@ function placeOnly(raw?: string | null) {
   return s.replace(/\s*[-–—,]?\s*\d{6}\s*$/, "").trim();
 }
 
-const CARD_MAX_WORDS = 60;
-
-function wordsOf(text: string) {
-  return text.trim().split(/\s+/).filter(Boolean);
-}
-
-/** Trim body so headline+body stay ≤ 60 words (matches Reader / server budget). */
-function fitCardBody(headline: string, body: string, maxTotal = CARD_MAX_WORDS) {
-  const head = wordsOf(headline);
-  const bodyWords = wordsOf(body);
-  const budget = Math.max(0, maxTotal - head.length);
-  if (bodyWords.length <= budget) return body.trim();
-  if (budget === 0) return "";
-  return `${bodyWords.slice(0, budget).join(" ")}…`;
+/** Soft-wrap long Indic/URL tokens for display (matches Reader). */
+function softBreakLongTokens(text: string, maxRun = 10, every = 6) {
+  const trimmed = text.trim();
+  if (!trimmed) return text;
+  return trimmed
+    .split(/\s+/)
+    .map((token) => {
+      const chars = [...token];
+      if (chars.length <= maxRun) return token;
+      let out = "";
+      chars.forEach((ch, i) => {
+        if (i > 0 && i % every === 0) out += "\u200B";
+        out += ch;
+      });
+      return out;
+    })
+    .join(" ");
 }
 
 /** Desk live preview — matches Flutter FeedCard (Card.dc.html). */
@@ -69,7 +73,8 @@ export default function StoryCard({ item }: { item: StoryCardItem }) {
   const readHref = (item.readHref || "").trim();
   const showRead = Boolean(readHref || item.cta);
   const dateLabel = item.dateLabel || "";
-  const body = fitCardBody(item.title, item.body);
+  const title = softBreakLongTokens(item.title);
+  const body = softBreakLongTokens(fitCardBodyDisplay(item.title, item.body));
 
   return (
     <article className="scard" lang={item.lang}>
@@ -97,7 +102,7 @@ export default function StoryCard({ item }: { item: StoryCardItem }) {
       </div>
       {item.breaking && <div className="scard-bar" />}
       <div className="scard-body">
-        <h2>{item.title}</h2>
+        <h2>{title}</h2>
         <p>{body}</p>
         {(showRead || dateLabel || item.time) && (
           <div className="scard-date-row">

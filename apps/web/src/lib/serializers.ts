@@ -3,8 +3,10 @@ import { prisma } from "./prisma";
 import { localizedLabel } from "./langs";
 import { feedDisplayName } from "./feed-label";
 import { cardPlacePin, normalizeLocationLevel } from "./location-labels";
+import { fitCardEdition } from "./card-budget";
 import { readerHeroUrl } from "./ingest/images";
 import { publicMediaUrl } from "./media-url";
+import { wordCount } from "./api";
 
 const locationPinInclude = {
   select: {
@@ -174,12 +176,15 @@ export function serializeStory(
             (s.author.kind === "CONTRIBUTOR" ? "Contributor" : null),
         }
       : null,
-    editions: s.editions.map((e) => ({
-      language: e.language,
-      headline: e.headline,
-      body: e.body,
-      wordCount: e.wordCount,
-    })),
+    editions: s.editions.map((e) => {
+      const fitted = fitCardEdition(e.headline, e.body);
+      return {
+        language: e.language,
+        headline: fitted.headline,
+        body: fitted.body,
+        wordCount: wordCount(fitted.body),
+      };
+    }),
     ...(flags
       ? { liked: !!flags.liked, disliked: !!flags.disliked, saved: !!flags.saved }
       : {}),

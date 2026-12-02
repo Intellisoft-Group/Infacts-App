@@ -1,3 +1,4 @@
+import { fitCardEdition } from "../card-budget";
 import { MAX_BODY_WORDS } from "../stories";
 import { scrubSourceText } from "./summary";
 
@@ -49,35 +50,6 @@ function sarvamKey() {
 
 function summarizeModel() {
   return (process.env.SARVAM_SUMMARIZE_MODEL || "sarvam-105b").trim();
-}
-
-function words(text: string) {
-  return text.trim().split(/\s+/).filter(Boolean);
-}
-
-function trimWords(text: string, limit: number) {
-  const w = words(text);
-  if (w.length <= limit) return text.trim();
-  if (limit <= 0) return "";
-  return `${w.slice(0, limit).join(" ").replace(/[,:;.\-–—|]+$/u, "")}.`;
-}
-
-/** Fit headline + body into a combined word budget (trim body first, then headline). */
-function trimCombinedCard(headline: string, body: string, maxTotal: number): { headline: string; body: string } {
-  let h = headline.trim();
-  let b = body.trim();
-  const maxHead = Math.min(12, Math.max(4, Math.floor(maxTotal * 0.25)));
-  if (words(h).length > maxHead) h = trimWords(h, maxHead).replace(/\.$/, "");
-  const bodyBudget = Math.max(8, maxTotal - words(h).length);
-  if (words(b).length > bodyBudget) b = trimWords(b, bodyBudget);
-  // Final safety if still over (edge cases).
-  while (words(h).length + words(b).length > maxTotal && words(b).length > 8) {
-    b = trimWords(b, words(b).length - 1);
-  }
-  while (words(h).length + words(b).length > maxTotal && words(h).length > 4) {
-    h = trimWords(h, words(h).length - 1).replace(/\.$/, "");
-  }
-  return { headline: h, body: b };
 }
 
 function repairJsonCandidate(raw: string): string {
@@ -225,7 +197,7 @@ async function summarizeWithSarvam(input: {
         );
         return { error: "sarvam unusable JSON", empty: !content };
       }
-      const { headline, body } = trimCombinedCard(rawHeadline, rawBody, maxTotal);
+      const { headline, body } = fitCardEdition(rawHeadline, rawBody, { maxWords: maxTotal });
       const places = normalizePlaces(parsed?.places);
       const primaryPlace = normalizePrimaryPlace(parsed?.primaryPlace, places);
       if (primaryPlace && !places.some((p) => p.toLowerCase() === primaryPlace.toLowerCase())) {

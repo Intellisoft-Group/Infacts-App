@@ -3,10 +3,8 @@
 import { useEffect, useState } from "react";
 
 const BRAND_COVER = "/brand/infacts-brand-cover.webp";
-/** Brand cover only after this wait if the main hero is still loading. */
-const FALLBACK_DELAY_MS = 600;
 
-/** Tint while loading; brand cover only if slow or unavailable (missing/error). */
+/** Tint while loading; brand cover only when the main image is unavailable. */
 export default function DelayedHeroImg({
   src,
   tint,
@@ -20,26 +18,19 @@ export default function DelayedHeroImg({
   const hasUrl = Boolean(url);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [slow, setSlow] = useState(false);
 
   useEffect(() => {
     setLoaded(false);
     setFailed(false);
-    setSlow(false);
-    if (!hasUrl) return;
-    const t = window.setTimeout(() => setSlow(true), FALLBACK_DELAY_MS);
-    return () => window.clearTimeout(t);
-  }, [url, hasUrl]);
+  }, [url]);
 
-  // Unavailable (no url / error) or slow-still-loading → brand. Fast load → main only.
   const unavailable = !hasUrl || failed;
-  const showBrand = unavailable || (slow && !loaded);
   const tintBg = tint || "var(--brand-tint, #c45c26)";
 
   return (
     <>
       <div className={className} style={{ background: tintBg }} aria-hidden="true" />
-      {showBrand ? (
+      {unavailable ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img className={className} src={BRAND_COVER} alt="" decoding="async" />
       ) : null}
@@ -53,7 +44,7 @@ export default function DelayedHeroImg({
           referrerPolicy="no-referrer"
           style={{
             opacity: loaded ? 1 : 0,
-            transition: "opacity 200ms ease",
+            transition: loaded ? "opacity 180ms ease" : undefined,
           }}
           onLoad={() => setLoaded(true)}
           onError={() => setFailed(true)}
