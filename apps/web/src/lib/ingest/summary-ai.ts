@@ -168,9 +168,10 @@ async function summarizeWithSarvam(input: {
     `{"headline":"...","body":"...","places":["..."],"primaryPlace":"...","national":false}. ` +
     `Language: ${langName} only. ` +
     `Input may be a long article excerpt — read it fully, then write a short card. ` +
-    `headline: punchy, ~6-12 words, under ~100 characters, no outlet name. ` +
-    `body: one paragraph. Combined headline+body (including spaces) should be about ` +
+    `headline: punchy complete thought, about 90-110 characters (fits ~3 card lines), no outlet name. ` +
+    `body: complete sentences in one paragraph. Combined headline+body (including spaces) should be about ` +
     `${minChars}-${maxChars} characters — aim near ${aimChars}; never over ${maxChars}. ` +
+    `Write so the card does not need truncation with "...". ` +
     `Cover who/what/where and why it matters; do not omit the main outcome. ` +
     `Plain sentences; facts only; keep names/places/numbers; no "read more". ` +
     `places: 0-3 place names (prefer candidatePlaces spellings when they fit). ` +

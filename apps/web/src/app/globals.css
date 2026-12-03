@@ -2097,16 +2097,16 @@ table.tbl {
   line-height: 24px;
   font-weight: 700;
   letter-spacing: -0.01em;
-  /* Match app: max 2 lines so body stays readable (esp. Indic) */
+  /* Match app: max 3 lines for meaningful headlines */
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   overflow: hidden;
-  /* Break long Indic/English tokens so ≤60-word cards still fit the column */
+  /* Break long Indic/English tokens so cards still fit the column */
   overflow-wrap: anywhere;
   word-break: normal;
   flex: 0 0 auto;
-  max-height: 48px; /* 2 × 24px */
+  max-height: 72px; /* 3 × 24px */
 }
 .scard p {
   margin: 0;
@@ -2120,7 +2120,7 @@ table.tbl {
   overflow: hidden;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 7;
+  -webkit-line-clamp: 6;
   word-break: normal;
   overflow-wrap: anywhere;
   hyphens: manual;

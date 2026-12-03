@@ -1,7 +1,12 @@
 "use client";
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { combinedGraphemeLength, MAX_CARD_GRAPHEMES } from "@/lib/card-budget";
+import {
+  CARD_TARGET_GRAPHEMES_MIN,
+  combinedGraphemeLength,
+  MAX_CARD_GRAPHEMES,
+  MAX_HEAD_GRAPHEMES,
+} from "@/lib/card-budget";
 import { levelLabel } from "@/lib/location-labels";
 import { timeAgo } from "@/lib/time-ago";
 import StoryCard from "@/components/StoryCard";
@@ -53,9 +58,9 @@ const LANGS = [
 ];
 /** Soft word ceiling; hard fit is combined graphemes (matches server). */
 const MAX_WORDS = 80;
-const MAX_HEAD = 120;
+const MAX_HEAD = MAX_HEAD_GRAPHEMES;
 const MAX_CHARS = MAX_CARD_GRAPHEMES;
-const AIM_CHARS_MIN = 350;
+const AIM_CHARS_MIN = CARD_TARGET_GRAPHEMES_MIN;
 const KINDS = ["NEWS", "BREAKING", "VIDEO", "POLL", "SPONSORED"];
 const REACH: { value: string; label: string }[] = [
   { value: "LOCAL", label: "Local" },
