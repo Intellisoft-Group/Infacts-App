@@ -343,16 +343,18 @@ async function summarizeWithSarvam(input: {
       });
       const places = normalizePlaces(parsed?.places, candidates);
       const sourceBlob = `${title}\n${articleText}`;
-      let { primaryPlace, national } = normalizePrimaryPlace(
+      const placeNorm = normalizePrimaryPlace(
         parsed?.primaryPlace,
         places,
         candidates,
         sourceBlob,
       );
+      const primaryPlace = placeNorm.primaryPlace;
+      let national = placeNorm.national;
       const modelNational = parsed?.national === true || parsed?.national === "true";
       if (primaryPlace) {
         national = false;
-        if (!places.some((p) => p.toLowerCase() === primaryPlace!.toLowerCase())) {
+        if (!places.some((p) => p.toLowerCase() === primaryPlace.toLowerCase())) {
           places.unshift(primaryPlace);
         }
       } else if (modelNational) {
