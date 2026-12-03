@@ -1,4 +1,6 @@
 import {
+  CARD_TARGET_GRAPHEMES_AIM,
+  CARD_TARGET_GRAPHEMES_MIN,
   fitCardEdition,
   MAX_CARD_GRAPHEMES,
   MAX_CARD_WORDS,
@@ -55,8 +57,8 @@ const SYSTEM_PROMPT =
   `Facts only from Article — never invent people, quotes, numbers, places, or outcomes. ` +
   `Clear news card: who did what, what changed, outcome (why it matters) in one body paragraph. ` +
   `Exact names/numbers; no outlet name, breaking, read-more, SEO fluff, or padding. ` +
-  `headline: complete thought ~90-110 chars. body: complete sentences. ` +
-  `headline+body together 340-380 chars (aim ~360); never over 380; no trailing "...". ` +
+  `headline: complete thought ~70-80 graphemes (prefer 2 lines; max 3). body: complete sentences. ` +
+  `headline+body together ${CARD_TARGET_GRAPHEMES_MIN}-${MAX_CARD_GRAPHEMES} graphemes (aim ~${CARD_TARGET_GRAPHEMES_AIM}); never over ${MAX_CARD_GRAPHEMES}; no trailing "...". ` +
   `places: 0-3, most-specific first. Prefer exact spellings from candidatePlaces. ` +
   `primaryPlace: story's main place (locality>mandal>district>state). ` +
   `If any candidatePlaces name appears in Title/Article, primaryPlace MUST be that exact candidate (most specific). ` +

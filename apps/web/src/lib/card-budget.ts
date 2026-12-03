@@ -1,14 +1,17 @@
 import { wordCount } from "./api";
 
 /** Soft whitespace-word ceiling (spaces not counted). Graphemes are the hard rule. */
-export const MAX_CARD_WORDS = 80;
-/** Combined headline + space + body — hard cap sized to 3-line head + ~6 body lines. */
-export const MAX_CARD_GRAPHEMES = 380;
+export const MAX_CARD_WORDS = 60;
+/**
+ * Combined headline + space + body — Telugu-safe hard cap for Flutter ~326px
+ * content width (3-line head + ~7 body lines, no mid-akshara break).
+ */
+export const MAX_CARD_GRAPHEMES = 300;
 /** Soft aim band for prompts (fill toward this; never pad after truncate). */
-export const CARD_TARGET_GRAPHEMES_MIN = 340;
-export const CARD_TARGET_GRAPHEMES_AIM = 360;
-/** Soft headline max (~3 lines at 18/24). */
-export const MAX_HEAD_GRAPHEMES = 110;
+export const CARD_TARGET_GRAPHEMES_MIN = 250;
+export const CARD_TARGET_GRAPHEMES_AIM = 270;
+/** Soft headline max (~2–3 Indic lines at 18/24 on Flutter width). */
+export const MAX_HEAD_GRAPHEMES = 80;
 
 /** Trailing joiners/punct stripped before appending ellipsis (all languages). */
 const TRAIL_PUNCT = /[,:;.\-–—|।॥۔。！？!?…]+$/u;
@@ -65,7 +68,9 @@ function trimWords(text: string, limit: number, ellipsis = false) {
   if (w.length <= limit) return text.trim();
   if (limit <= 0) return "";
   const joined = w.slice(0, limit).join(" ").replace(TRAIL_PUNCT, "");
-  return ellipsis ? `${joined}…` : `${joined}.`;
+  // Card body: never append "…" — cut cleanly at the word budget.
+  if (ellipsis) return joined;
+  return `${joined}.`;
 }
 
 /** Drop trailing graphemes from body until headline+body ≤ maxGraphemes. */
@@ -82,10 +87,8 @@ function trimBodyByGraphemes(headline: string, body: string, maxGraphemes: numbe
   const sp = cut.lastIndexOf(" ");
   if (sp >= Math.floor(budget * 0.55)) cut = cut.slice(0, sp).trim();
   cut = cut.replace(TRAIL_PUNCT, "").trim();
-  if (!cut) return "";
-  // Complete sentence → no ellipsis; mid-thought cut keeps ….
-  if (SENT_END.test(cut.split(/\s+/).filter(Boolean).pop() || "")) return cut;
-  return `${cut}…`;
+  // Never append "…" — cards should not look mid-sentence truncated.
+  return cut;
 }
 
 /** Soft headline grapheme cap (~3 lines at card type). */
@@ -103,14 +106,12 @@ function trimHeadlineByGraphemes(headline: string, maxHeadGraphemes: number) {
  * Prefer ending on a complete sentence so the card stays understandable.
  * - Drop short orphan tails (1–2 words) after the last stop.
  * - For longer tails, still snap to that sentence when enough of the body
- *   remains (≥8 words and ≥50%); otherwise keep mid-sentence + … so we
- *   don't gut meaning. All languages (Latin / Indic / Arabic / CJK stops).
+ *   remains (≥8 words and ≥50%); otherwise keep words without a trailing "…".
+ * All languages (Latin / Indic / Arabic / CJK stops).
  */
 export function tidyTruncatedBody(body: string, maxOrphanWords = 2): string {
   const raw = body.trim();
   if (!raw) return raw;
-  // Work without a trailing ellipsis so we can decide whether to keep one.
-  const hadEllipsis = /…+$/u.test(raw) || /\.{3,}$/u.test(raw);
   const core = raw.replace(/…+$/u, "").replace(/\.{3,}$/u, "").trim();
   const words = wordsOf(core);
   if (words.length === 0) return raw;
@@ -119,7 +120,7 @@ export function tidyTruncatedBody(body: string, maxOrphanWords = 2): string {
   for (let i = 0; i < words.length; i++) {
     if (SENT_END.test(words[i]!)) lastSent = i;
   }
-  if (lastSent < 0) return raw;
+  if (lastSent < 0) return core;
 
   const orphans = words.length - 1 - lastSent;
   if (orphans === 0) return words.join(" ");
@@ -127,16 +128,13 @@ export function tidyTruncatedBody(body: string, maxOrphanWords = 2): string {
   const kept = lastSent + 1;
   const keepRatio = kept / words.length;
   const shortOrphans = orphans <= maxOrphanWords;
-  // Enough complete thought left — prefer readable sentence over fragment+…
   const meaningfulCut = kept >= 8 && keepRatio >= 0.5;
 
   if (shortOrphans || meaningfulCut) {
-    // Complete thought — never keep a trailing ellipsis.
     return words.slice(0, kept).join(" ");
   }
 
-  // Mid-sentence only: keep words; ellipsis only if we already had to truncate.
-  return hadEllipsis ? `${words.join(" ")}…` : words.join(" ");
+  return words.join(" ");
 }
 
 /**
@@ -179,10 +177,8 @@ export function fitCardEdition(
   b = tidyTruncatedBody(b);
   // Tidy can re-expand — hard clamp again.
   b = trimBodyByGraphemes(h, b, maxGraphemes);
-  // Sentence-complete body: strip any leftover ellipsis from an earlier cut.
-  if (SENT_END.test(wordsOf(b).pop() || "")) {
-    b = b.replace(/…+$/u, "").replace(/\.{3,}$/u, "").trim();
-  }
+  // Never leave a trailing ellipsis on card body.
+  b = b.replace(/…+$/u, "").replace(/\.{3,}$/u, "").trim();
 
   // If headline alone exceeds budget, chop further.
   while (combinedGraphemeLength(h, b) > maxGraphemes && wordsOf(h).length > 3) {

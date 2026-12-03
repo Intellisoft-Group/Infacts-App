@@ -4,7 +4,9 @@ import { useRouter } from "next/navigation";
 import {
   CARD_TARGET_GRAPHEMES_MIN,
   combinedGraphemeLength,
+  graphemeLength,
   MAX_CARD_GRAPHEMES,
+  MAX_CARD_WORDS,
   MAX_HEAD_GRAPHEMES,
 } from "@/lib/card-budget";
 import { levelLabel } from "@/lib/location-labels";
@@ -55,7 +57,7 @@ const LANGS = [
   { code: "hi", label: "हिन्दी", name: "Hindi" },
 ];
 /** Soft word ceiling; hard fit is combined graphemes (matches server). */
-const MAX_WORDS = 80;
+const MAX_WORDS = MAX_CARD_WORDS;
 const MAX_HEAD = MAX_HEAD_GRAPHEMES;
 const MAX_CHARS = MAX_CARD_GRAPHEMES;
 const AIM_CHARS_MIN = CARD_TARGET_GRAPHEMES_MIN;
@@ -154,7 +156,7 @@ export default function PostEditor({
         (e) =>
           gc(e.headline, e.body) > MAX_CHARS ||
           wc(e.headline) + wc(e.body) > MAX_WORDS ||
-          e.headline.length > MAX_HEAD,
+          graphemeLength(e.headline) > MAX_HEAD,
       ),
     [s.editions],
   );
@@ -394,8 +396,8 @@ export default function PostEditor({
                 <label htmlFor="hl" style={{ fontSize: 13, fontWeight: 600 }}>
                   Headline
                 </label>
-                <span className={`count${cur.headline.length > MAX_HEAD || chars > MAX_CHARS ? " over" : ""}`}>
-                  {cur.headline.length} / {MAX_HEAD} · {wc(cur.headline)} words
+                <span className={`count${graphemeLength(cur.headline) > MAX_HEAD || chars > MAX_CHARS ? " over" : ""}`}>
+                  {graphemeLength(cur.headline)} / {MAX_HEAD} · {wc(cur.headline)} words
                 </span>
               </div>
               <input
@@ -413,26 +415,26 @@ export default function PostEditor({
             <div>
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
                 <label htmlFor="bd" style={{ fontSize: 13, fontWeight: 600 }}>
-                  Story (headline + body ≤ {MAX_CHARS} chars)
+                  Story (headline + body ≤ {MAX_CHARS} graphemes)
                 </label>
                 <span className={`wc${chars > MAX_CHARS || words > MAX_WORDS ? " over" : ""}`}>
-                  {chars} / {MAX_CHARS} chars · {words} words
+                  {chars} / {MAX_CHARS} graphemes · {words} words
                 </span>
               </div>
               <textarea
                 id="bd"
                 className="textarea"
-                rows={6}
-                style={{ minHeight: 140, fontSize: 15 }}
+                rows={7}
+                style={{ minHeight: 160, fontSize: 15 }}
                 disabled={locked}
                 value={cur.body}
                 onChange={(e) => setEdition({ body: e.target.value })}
-                placeholder={`Who, what, where, when — aim ${AIM_CHARS_MIN}–${MAX_CHARS} characters (headline + body + spaces).`}
+                placeholder={`Who, what, where, when — aim ${AIM_CHARS_MIN}–${MAX_CHARS} graphemes (headline + body + spaces).`}
                 lang={lang}
               />
               {chars > MAX_CHARS && (
                 <div className="help" style={{ color: "var(--brand-deep)" }}>
-                  Trim {chars - MAX_CHARS} character(s) (headline + body ≤ {MAX_CHARS}; aim {AIM_CHARS_MIN}–{MAX_CHARS}).
+                  Trim {chars - MAX_CHARS} grapheme(s) (headline + body ≤ {MAX_CHARS}; aim {AIM_CHARS_MIN}–{MAX_CHARS}).
                 </div>
               )}
               {chars <= MAX_CHARS && words > MAX_WORDS && (

@@ -1,8 +1,11 @@
 /**
- * Trim AUTO_RSS editions to the combined grapheme card budget (headline+body+spaces).
+ * Trim AUTO_RSS editions to the Telugu-safe combined grapheme card budget
+ * (headline+body+spaces; see MAX_CARD_GRAPHEMES in card-budget.ts).
  *
  *   cd apps/web && npx tsx scripts/trim-auto-editions.ts
  *   cd apps/web && npx tsx scripts/trim-auto-editions.ts --apply
+ *
+ * Run with --apply on the VPS after deploying the new 300-grapheme cap.
  */
 import { PrismaClient } from "@prisma/client";
 import { wordCount } from "../src/lib/api";

@@ -822,27 +822,34 @@ async function flushDigestLang(lang: string) {
     if (stories.length >= DIGEST_MIN_COUNT) {
       const n = stories.length;
       const last = stories[stories.length - 1];
-      const title = `${n} new stories`;
+      // Tray must show the post headline — never "N new stories".
+      const headline =
+        headlineForLang(last.editions, lang, false) ??
+        last.editions.find((e) => e.headline?.trim())?.headline?.trim() ??
+        null;
+      if (!headline) {
+        console.warn(`[fcm] digest lang=${lang} count=${n} skipped: no headline`);
+        return;
+      }
       const data: Prisma.InputJsonValue = {
         storyId: last.storyId,
         digest: "1",
         count: String(n),
         ...(last.imageUrl ? { imageUrl: String(last.imageUrl) } : {}),
       };
-      console.info(`[fcm] digest lang=${lang} count=${n}`);
+      console.info(`[fcm] digest lang=${lang} count=${n} title=${headline.slice(0, 80)}`);
       const digestTopics = [
         "weekly_digest",
         ...stories.map((s) => topicForCategorySlug(s.categorySlug)),
       ];
       await sendStoryPushNow({
         storyId: last.storyId,
-        editions: [{ language: lang, headline: title }],
+        editions: last.editions,
         breaking: false,
         kind: last.kind,
         data,
         imageUrl: last.imageUrl,
         applyThrottle: true,
-        forceTitleByLang: { [lang]: title },
         // Only users who chose this language — never fan out to other prefs.
         onlyLang: lang,
         // Multi-story: weekly_digest or any story category the user opted into.
@@ -925,7 +932,7 @@ async function sendStoryPushNow(opts: {
     },
   });
 
-  // Skip devices actively reading Feed (chip covers new posts).
+  // App-open presence (Reader stamps activeOnFeedAt while resumed).
   // 40s sits just above the Reader's 25s heartbeat so force-kill stale stamps expire fast.
   const feedActiveCutoff = Date.now() - 40_000;
   let feedSkipped = 0;
@@ -934,14 +941,13 @@ async function sendStoryPushNow(opts: {
     ? opts.requiredTopics
     : [opts.requiredTopic ?? null];
 
-  // Group tokens by each user's chosen language — never send other langs to them.
-  const byLang = new Map<string, { tokens: string[]; userIds: string[] }>();
+  // Group by language. Keep ALL eligible users for bell inbox; split FCM tokens
+  // into idle (tray) vs active (silent — no tray).
+  const byLang = new Map<
+    string,
+    { idleTokens: string[]; activeTokens: string[]; userIds: string[] }
+  >();
   for (const row of tokenRows) {
-    const activeAt = row.activeOnFeedAt?.getTime() ?? 0;
-    if (activeAt >= feedActiveCutoff) {
-      feedSkipped += 1;
-      continue;
-    }
     if (opts.respectTopics && !userAllowsAnyTopic(row.user?.topics, topicGate)) {
       topicSkipped += 1;
       continue;
@@ -950,15 +956,21 @@ async function sendStoryPushNow(opts: {
     if (opts.onlyLang && lang !== opts.onlyLang) continue;
     let bucket = byLang.get(lang);
     if (!bucket) {
-      bucket = { tokens: [], userIds: [] };
+      bucket = { idleTokens: [], activeTokens: [], userIds: [] };
       byLang.set(lang, bucket);
     }
-    if (row.token) bucket.tokens.push(row.token);
-    // Inbox rows for everyone who gets this push (including guests).
+    const activeAt = row.activeOnFeedAt?.getTime() ?? 0;
+    const appOpen = activeAt >= feedActiveCutoff;
+    if (appOpen) feedSkipped += 1;
+    if (row.token) {
+      if (appOpen) bucket.activeTokens.push(row.token);
+      else bucket.idleTokens.push(row.token);
+    }
+    // Inbox rows for everyone eligible (including guests / app-open silent).
     if (row.user?.id) bucket.userIds.push(row.user.id);
   }
   if (feedSkipped > 0) {
-    console.info(`[fcm] feedSkipped=${feedSkipped} story=${opts.storyId}`);
+    console.info(`[fcm] appForegroundSkipped=${feedSkipped} story=${opts.storyId}`);
   }
   if (topicSkipped > 0) {
     console.info(
@@ -982,7 +994,7 @@ async function sendStoryPushNow(opts: {
       ...(data.digest ? { digest: data.digest, count: data.count } : {}),
     };
 
-    let uniqueTokens = [...new Set(bucket.tokens.filter(Boolean))];
+    let uniqueTokens = [...new Set(bucket.idleTokens.filter(Boolean))];
     if (opts.applyThrottle) {
       const filtered = filterThrottledTokens(uniqueTokens, now);
       if (filtered.skipped) {
@@ -993,9 +1005,9 @@ async function sendStoryPushNow(opts: {
       uniqueTokens = filtered.send;
     }
 
-    // Inbox only for users we still intend to notify (after feed-skip + throttle).
+    // Bell inbox for all eligible users (silent when app open; tray when away).
     const uniqueUsers = [...new Set(bucket.userIds)];
-    if (uniqueUsers.length && uniqueTokens.length > 0) {
+    if (uniqueUsers.length > 0) {
       await prisma.notification.createMany({
         data: uniqueUsers.map((userId) => ({
           userId,
@@ -1012,7 +1024,7 @@ async function sendStoryPushNow(opts: {
       continue;
     }
 
-    // Headline-only tray — no description body.
+    // Headline-only tray — no description body. Idle tokens only.
     const fcm = await sendFcmToTokens(uniqueTokens, {
       title,
       imageUrl,
