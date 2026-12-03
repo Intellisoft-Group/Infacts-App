@@ -5,7 +5,7 @@
  *   cd apps/web && npx tsx scripts/trim-auto-editions.ts
  *   cd apps/web && npx tsx scripts/trim-auto-editions.ts --apply
  *
- * Run with --apply on the VPS after deploying the new 300-grapheme cap.
+ * Run with --apply on the VPS after deploying a new grapheme cap.
  */
 import { PrismaClient } from "@prisma/client";
 import { wordCount } from "../src/lib/api";

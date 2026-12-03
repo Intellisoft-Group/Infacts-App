@@ -55,9 +55,10 @@ const SYSTEM_PROMPT =
   `{"headline":"...","body":"...","places":["..."],"primaryPlace":"...","national":false,"fabricated":false}. ` +
   `Language = user Language only (native script when that language uses one). ` +
   `Facts only from Article — never invent people, quotes, numbers, places, or outcomes. ` +
-  `Clear news card: who did what, what changed, outcome (why it matters) in one body paragraph. ` +
+  `Clear news card body: usually 2 short complete sentences — (1) who/what/where, (2) outcome / what changed. ` +
+  `If space is tight, drop color/detail before dropping the outcome. End on a period/danda; never a hanging clause. ` +
   `Exact names/numbers; no outlet name, breaking, read-more, SEO fluff, or padding. ` +
-  `headline: complete thought ~70-80 graphemes (prefer 2 lines; max 3). body: complete sentences. ` +
+  `headline: complete thought ~70-85 graphemes (prefer 2 lines; max 3). ` +
   `headline+body together ${CARD_TARGET_GRAPHEMES_MIN}-${MAX_CARD_GRAPHEMES} graphemes (aim ~${CARD_TARGET_GRAPHEMES_AIM}); never over ${MAX_CARD_GRAPHEMES}; no trailing "...". ` +
   `places: 0-3, most-specific first. Prefer exact spellings from candidatePlaces. ` +
   `primaryPlace: story's main place (locality>mandal>district>state). ` +
