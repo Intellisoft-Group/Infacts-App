@@ -53,13 +53,13 @@ export default function NewsArticlesTable({ rows, canEdit }: { rows: NewsArticle
 
   async function bulk(action: "publish" | "reject" | "archive", confirmMsg: string, needReason?: string) {
     if (!selected.size) return;
-    const ok = await askConfirm({
+    const confirmed = await askConfirm({
       title: action === "reject" ? "Reject articles" : action === "publish" ? "Publish articles" : "Archive articles",
       message: confirmMsg.replace("{n}", String(selected.size)),
       tone: action === "reject" || action === "archive" ? "danger" : "primary",
       confirmLabel: action === "reject" ? "Reject" : action === "publish" ? "Publish" : "Archive",
     });
-    if (!ok) return;
+    if (!confirmed) return;
     let reason: string | undefined;
     if (needReason) {
       const r = await ask({
@@ -74,7 +74,7 @@ export default function NewsArticlesTable({ rows, canEdit }: { rows: NewsArticle
       reason = r;
     }
     setBusy(true);
-    let ok = 0;
+    let done = 0;
     let fail = 0;
     try {
       for (const id of selected) {
@@ -83,12 +83,12 @@ export default function NewsArticlesTable({ rows, canEdit }: { rows: NewsArticle
             action,
             ...(reason ? { reason } : {}),
           });
-          ok += 1;
+          done += 1;
         } catch {
           fail += 1;
         }
       }
-      notify(fail ? `${ok} updated, ${fail} failed` : `${ok} article${ok === 1 ? "" : "s"} updated ✓`, fail > 0);
+      notify(fail ? `${done} updated, ${fail} failed` : `${done} article${done === 1 ? "" : "s"} updated ✓`, fail > 0);
       setSelected(new Set());
       router.refresh();
     } finally {
