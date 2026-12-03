@@ -266,7 +266,7 @@ model FcmToken {
   userId         String
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt      DateTime  @default(now())
-  /** Last time this device reported being on the Feed tab (foreground). */
+  /// Last time this device reported being on the Feed tab (foreground).
   activeOnFeedAt DateTime?
 }
 
