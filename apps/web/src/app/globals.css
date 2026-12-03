@@ -2120,7 +2120,7 @@ table.tbl {
   overflow: hidden;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 10;
+  -webkit-line-clamp: 7;
   word-break: normal;
   overflow-wrap: anywhere;
   hyphens: manual;

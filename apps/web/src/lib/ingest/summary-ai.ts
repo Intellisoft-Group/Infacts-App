@@ -1,5 +1,10 @@
-import { fitCardEdition } from "../card-budget";
-import { MAX_BODY_WORDS } from "../stories";
+import {
+  CARD_TARGET_GRAPHEMES_AIM,
+  CARD_TARGET_GRAPHEMES_MIN,
+  fitCardEdition,
+  MAX_CARD_GRAPHEMES,
+  MAX_CARD_WORDS,
+} from "../card-budget";
 import { scrubSourceText } from "./summary";
 
 export type PunchySummary = {
@@ -149,8 +154,10 @@ async function summarizeWithSarvam(input: {
     .filter((p) => p.length >= 2)
     .slice(0, 20);
 
-  // Combined headline+body hard max (whitespace words; spaces not counted).
-  const maxTotal = MAX_BODY_WORDS; // 60
+  // Hard cap = graphemes (chars including spaces); soft word ceiling secondary.
+  const maxChars = MAX_CARD_GRAPHEMES; // 400
+  const aimChars = CARD_TARGET_GRAPHEMES_AIM;
+  const minChars = CARD_TARGET_GRAPHEMES_MIN;
   const candidateRule = candidates.length
     ? `candidatePlaces (from our location tree, most specific first): ${JSON.stringify(candidates)}. ` +
       `Prefer primaryPlace from candidatePlaces when any fit the story. ` +
@@ -161,9 +168,9 @@ async function summarizeWithSarvam(input: {
     `{"headline":"...","body":"...","places":["..."],"primaryPlace":"...","national":false}. ` +
     `Language: ${langName} only. ` +
     `Input may be a long article excerpt — read it fully, then write a short card. ` +
-    `headline: 6-10 whitespace words, punchy, no outlet name. ` +
-    `body: one paragraph; headline+body together must use most of the ${maxTotal}-word budget ` +
-    `(never over ${maxTotal} combined; spaces do not count as words). ` +
+    `headline: punchy, ~6-12 words, under ~100 characters, no outlet name. ` +
+    `body: one paragraph. Combined headline+body (including spaces) should be about ` +
+    `${minChars}-${maxChars} characters — aim near ${aimChars}; never over ${maxChars}. ` +
     `Cover who/what/where and why it matters; do not omit the main outcome. ` +
     `Plain sentences; facts only; keep names/places/numbers; no "read more". ` +
     `places: 0-3 place names (prefer candidatePlaces spellings when they fit). ` +
@@ -216,7 +223,10 @@ async function summarizeWithSarvam(input: {
         );
         return { error: "sarvam unusable JSON", empty: !content };
       }
-      const { headline, body } = fitCardEdition(rawHeadline, rawBody, { maxWords: maxTotal });
+      const { headline, body } = fitCardEdition(rawHeadline, rawBody, {
+        maxWords: MAX_CARD_WORDS,
+        maxGraphemes: maxChars,
+      });
       const places = normalizePlaces(parsed?.places);
       const primaryPlace = normalizePrimaryPlace(parsed?.primaryPlace, places);
       if (primaryPlace && !places.some((p) => p.toLowerCase() === primaryPlace.toLowerCase())) {

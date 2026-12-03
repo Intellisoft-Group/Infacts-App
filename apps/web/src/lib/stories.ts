@@ -2,12 +2,13 @@ import type { Prisma, StoryStatus } from "@prisma/client";
 import { prisma } from "./prisma";
 import { ApiError } from "./http";
 import { editionWordTotal, wordCount } from "./api";
+import { fitCardEdition, MAX_CARD_GRAPHEMES, MAX_CARD_WORDS } from "./card-budget";
 import { resolveNewsPlaceId } from "./locations";
 import { publicMediaUrl } from "./media-url";
 import { broadcastStoryPush, flushPendingStoryDigests, notifyUser } from "./notify";
 
-/** Hard max + target: headline + body combined whitespace words (spaces not counted). */
-export const MAX_BODY_WORDS = 60;
+/** Soft word ceiling (legacy); hard card fit is MAX_CARD_GRAPHEMES in card-budget. */
+export const MAX_BODY_WORDS = MAX_CARD_WORDS;
 export const LANGUAGES = ["en", "te", "hi", "ta", "kn"] as const;
 
 export type EditionInput = { language: string; headline?: string; body?: string };
@@ -18,15 +19,22 @@ export function cleanEditions(input: unknown): { language: string; headline: str
   const out: { language: string; headline: string; body: string; wordCount: number }[] = [];
   for (const raw of input as EditionInput[]) {
     const language = String(raw?.language ?? "").toLowerCase();
-    const headline = String(raw?.headline ?? "").trim();
-    const body = String(raw?.body ?? "").trim();
+    let headline = String(raw?.headline ?? "").trim();
+    let body = String(raw?.body ?? "").trim();
     if (!language || !(LANGUAGES as readonly string[]).includes(language) || seen.has(language)) continue;
     if (!headline && !body) continue;
     if (!headline) throw new ApiError(`Headline required for ${language.toUpperCase()} edition`, 422);
+    // Persist fitted text so DB matches Reader (hard grapheme cap).
+    const fitted = fitCardEdition(headline, body, {
+      maxWords: MAX_CARD_WORDS,
+      maxGraphemes: MAX_CARD_GRAPHEMES,
+    });
+    headline = fitted.headline;
+    body = fitted.body;
     const total = editionWordTotal(headline, body);
     if (total > MAX_BODY_WORDS) {
       throw new ApiError(
-        `${language.toUpperCase()} headline+body is ${total} words; max is ${MAX_BODY_WORDS} combined (whitespace words; spaces not counted)`,
+        `${language.toUpperCase()} headline+body is ${total} words after fit; max soft ceiling is ${MAX_BODY_WORDS}`,
         422,
         { field: "body", language, wordCount: total, headlineWords: wordCount(headline), bodyWords: wordCount(body) }
       );

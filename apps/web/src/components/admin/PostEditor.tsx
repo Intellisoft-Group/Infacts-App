@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { combinedGraphemeLength, MAX_CARD_GRAPHEMES } from "@/lib/card-budget";
 import { levelLabel } from "@/lib/location-labels";
 import { timeAgo } from "@/lib/time-ago";
 import StoryCard from "@/components/StoryCard";
@@ -50,9 +51,11 @@ const LANGS = [
   { code: "ta", label: "தமிழ்", name: "Tamil" },
   { code: "kn", label: "ಕನ್ನಡ", name: "Kannada" },
 ];
-/** Combined headline + body word budget. */
-const MAX_WORDS = 60;
-const MAX_HEAD = 80;
+/** Soft word ceiling; hard fit is combined graphemes (matches server). */
+const MAX_WORDS = 80;
+const MAX_HEAD = 120;
+const MAX_CHARS = MAX_CARD_GRAPHEMES;
+const AIM_CHARS_MIN = 350;
 const KINDS = ["NEWS", "BREAKING", "VIDEO", "POLL", "SPONSORED"];
 const REACH: { value: string; label: string }[] = [
   { value: "LOCAL", label: "Local" },
@@ -62,6 +65,7 @@ const REACH: { value: string; label: string }[] = [
 ];
 
 const wc = (t: string) => t.trim().split(/\s+/).filter(Boolean).length;
+const gc = (h: string, b: string) => combinedGraphemeLength(h, b);
 
 /** Open editor on feed language / filled edition (Telugu story → te, not en). */
 function defaultEditorLang(
@@ -126,6 +130,7 @@ export default function PostEditor({
   const ed = (code: string) => s.editions.find((e) => e.language === code);
   const cur = ed(lang) ?? { language: lang, headline: "", body: "" };
   const words = wc(cur.headline) + wc(cur.body);
+  const chars = gc(cur.headline, cur.body);
   const locked = !canEdit || !!s.legalHold;
   const isNew = !s.id;
 
@@ -141,7 +146,13 @@ export default function PostEditor({
   const set = <K extends keyof EditorStory>(k: K, v: EditorStory[K]) => setS((p) => ({ ...p, [k]: v }));
 
   const overAny = useMemo(
-    () => s.editions.some((e) => wc(e.headline) + wc(e.body) > MAX_WORDS || e.headline.length > MAX_HEAD),
+    () =>
+      s.editions.some(
+        (e) =>
+          gc(e.headline, e.body) > MAX_CHARS ||
+          wc(e.headline) + wc(e.body) > MAX_WORDS ||
+          e.headline.length > MAX_HEAD,
+      ),
     [s.editions],
   );
 
@@ -388,8 +399,8 @@ export default function PostEditor({
                 <label htmlFor="hl" style={{ fontSize: 13, fontWeight: 600 }}>
                   Headline
                 </label>
-                <span className={`count${cur.headline.length > MAX_HEAD || wc(cur.headline) + wc(cur.body) > MAX_WORDS ? " over" : ""}`}>
-                  {cur.headline.length} / {MAX_HEAD} chars · {wc(cur.headline)} words
+                <span className={`count${cur.headline.length > MAX_HEAD || chars > MAX_CHARS ? " over" : ""}`}>
+                  {cur.headline.length} / {MAX_HEAD} · {wc(cur.headline)} words
                 </span>
               </div>
               <input
@@ -407,10 +418,10 @@ export default function PostEditor({
             <div>
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
                 <label htmlFor="bd" style={{ fontSize: 13, fontWeight: 600 }}>
-                  Story (headline + body ≤ {MAX_WORDS} words)
+                  Story (headline + body ≤ {MAX_CHARS} chars)
                 </label>
-                <span className={`wc${words > MAX_WORDS ? " over" : ""}`}>
-                  {words} / {MAX_WORDS} combined
+                <span className={`wc${chars > MAX_CHARS || words > MAX_WORDS ? " over" : ""}`}>
+                  {chars} / {MAX_CHARS} chars · {words} words
                 </span>
               </div>
               <textarea
@@ -421,12 +432,17 @@ export default function PostEditor({
                 disabled={locked}
                 value={cur.body}
                 onChange={(e) => setEdition({ body: e.target.value })}
-                placeholder="Who, what, where, when — headline + body ≤ 60 whitespace words."
+                placeholder={`Who, what, where, when — aim ${AIM_CHARS_MIN}–${MAX_CHARS} characters (headline + body + spaces).`}
                 lang={lang}
               />
-              {words > MAX_WORDS && (
+              {chars > MAX_CHARS && (
                 <div className="help" style={{ color: "var(--brand-deep)" }}>
-                  Trim {words - MAX_WORDS} word(s) (headline + body ≤ {MAX_WORDS} whitespace words) to publish.
+                  Trim {chars - MAX_CHARS} character(s) (headline + body ≤ {MAX_CHARS}; aim {AIM_CHARS_MIN}–{MAX_CHARS}).
+                </div>
+              )}
+              {chars <= MAX_CHARS && words > MAX_WORDS && (
+                <div className="help" style={{ color: "var(--brand-deep)" }}>
+                  Trim {words - MAX_WORDS} word(s) (soft ceiling {MAX_WORDS}).
                 </div>
               )}
               <div className="actions" style={{ gap: 8, marginTop: 8 }}>
@@ -702,7 +718,7 @@ export default function PostEditor({
                         : townSel.name
                       : districtSel?.name || stateSel?.name || crumb || null,
                     title: cur.headline || "Your headline appears here",
-                    body: cur.body || "Your headline + body (≤60 words) appear here.",
+                    body: cur.body || `Your headline + body (≤${MAX_CHARS} chars) appear here.`,
                     heroUrl: s.heroUrl || null,
                     lang: previewLang,
                   }}

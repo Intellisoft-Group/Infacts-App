@@ -1,43 +1,23 @@
 /**
- * Trim AUTO_RSS editions whose headline+body exceed the combined 60-word card budget.
- * Trims body first, then headline if needed.
+ * Trim AUTO_RSS editions to the combined grapheme card budget (headline+body+spaces).
  *
  *   cd apps/web && npx tsx scripts/trim-auto-editions.ts
  *   cd apps/web && npx tsx scripts/trim-auto-editions.ts --apply
  */
 import { PrismaClient } from "@prisma/client";
-import { editionWordTotal, wordCount } from "../src/lib/api";
+import { wordCount } from "../src/lib/api";
+import {
+  combinedGraphemeLength,
+  fitCardEdition,
+  MAX_CARD_GRAPHEMES,
+  MAX_CARD_WORDS,
+} from "../src/lib/card-budget";
 import { loadEnvFile } from "../src/lib/load-env";
-import { MAX_BODY_WORDS } from "../src/lib/stories";
 
 loadEnvFile();
 
 const prisma = new PrismaClient();
 const apply = process.argv.includes("--apply");
-const MAX = MAX_BODY_WORDS;
-
-function trimWords(text: string, limit: number) {
-  const w = text.trim().split(/\s+/).filter(Boolean);
-  if (w.length <= limit) return text.trim();
-  if (limit <= 0) return "";
-  return `${w.slice(0, limit).join(" ").replace(/[,:;.\-–—|]+$/u, "")}.`;
-}
-
-function fitCombined(headline: string, body: string): { headline: string; body: string } {
-  let h = headline.trim();
-  let b = body.trim();
-  const maxHead = Math.min(12, Math.max(4, Math.floor(MAX * 0.25)));
-  if (wordCount(h) > maxHead) h = trimWords(h, maxHead).replace(/\.$/, "");
-  const bodyBudget = Math.max(8, MAX - wordCount(h));
-  if (wordCount(b) > bodyBudget) b = trimWords(b, bodyBudget);
-  while (editionWordTotal(h, b) > MAX && wordCount(b) > 8) {
-    b = trimWords(b, wordCount(b) - 1);
-  }
-  while (editionWordTotal(h, b) > MAX && wordCount(h) > 4) {
-    h = trimWords(h, wordCount(h) - 1).replace(/\.$/, "");
-  }
-  return { headline: h, body: b };
-}
 
 async function main() {
   const rows = await prisma.storyEdition.findMany({
@@ -54,13 +34,16 @@ async function main() {
   let over = 0;
   let changed = 0;
   for (const row of rows) {
-    const total = editionWordTotal(row.headline, row.body);
-    if (total <= MAX) continue;
+    const before = combinedGraphemeLength(row.headline, row.body);
+    if (before <= MAX_CARD_GRAPHEMES) continue;
     over += 1;
-    const next = fitCombined(row.headline, row.body);
-    const nextTotal = editionWordTotal(next.headline, next.body);
+    const next = fitCardEdition(row.headline, row.body, {
+      maxWords: MAX_CARD_WORDS,
+      maxGraphemes: MAX_CARD_GRAPHEMES,
+    });
+    const after = combinedGraphemeLength(next.headline, next.body);
     console.log(
-      `  ${row.storyId.slice(0, 10)}… ${row.language} ${total} → ${nextTotal} words`,
+      `  ${row.storyId.slice(0, 10)}… ${row.language} ${before} → ${after} chars`,
     );
     if (apply) {
       await prisma.storyEdition.update({
@@ -76,15 +59,14 @@ async function main() {
   }
 
   console.log(
-    `[trim-auto-editions] scanned=${rows.length} over=${over} apply=${apply}` +
+    `[trim-auto-editions] scanned=${rows.length} over=${over} maxGraphemes=${MAX_CARD_GRAPHEMES} apply=${apply}` +
       (apply ? ` updated=${changed}` : " (dry-run; re-run with --apply)"),
   );
 }
 
 main()
-  .then(() => prisma.$disconnect())
-  .catch(async (e) => {
+  .catch((e) => {
     console.error(e);
-    await prisma.$disconnect();
     process.exit(1);
-  });
+  })
+  .finally(() => prisma.$disconnect());

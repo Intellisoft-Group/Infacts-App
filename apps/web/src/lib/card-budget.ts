@@ -1,21 +1,61 @@
 import { wordCount } from "./api";
 
-/** Matches `MAX_BODY_WORDS` in stories.ts — headline+body whitespace words. */
-export const MAX_CARD_WORDS = 60;
-/** Combined headline+body grapheme cap so Indic cards stay visually short. */
-export const MAX_CARD_GRAPHEMES = 320;
+/** Soft whitespace-word ceiling (spaces not counted). Graphemes are the hard rule. */
+export const MAX_CARD_WORDS = 80;
+/** Combined headline + space + body — hard cap (user-perceived graphemes). */
+export const MAX_CARD_GRAPHEMES = 400;
+/** Soft aim band for prompts (fill toward this; never pad after truncate). */
+export const CARD_TARGET_GRAPHEMES_MIN = 350;
+export const CARD_TARGET_GRAPHEMES_AIM = 385;
 
 /** Trailing joiners/punct stripped before appending ellipsis (all languages). */
 const TRAIL_PUNCT = /[,:;.\-–—|।॥۔。！？!?…]+$/u;
 /** Token ends a sentence (Latin, Indic danda, Arabic, CJK). */
 const SENT_END = /[.!?।॥۔。！？](?:["'”’»)\]\}]*)?$/u;
 
+let _segmenter: Intl.Segmenter | null | undefined;
+
+function graphemeSegmenter(): Intl.Segmenter | null {
+  if (_segmenter !== undefined) return _segmenter;
+  try {
+    _segmenter = typeof Intl !== "undefined" && "Segmenter" in Intl
+      ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+      : null;
+  } catch {
+    _segmenter = null;
+  }
+  return _segmenter;
+}
+
 function wordsOf(text: string) {
   return text.trim().split(/\s+/).filter(Boolean);
 }
 
-function graphemeLength(text: string) {
-  return [...text.replace(/\s+/g, " ").trim()].length;
+/** User-perceived character length (grapheme clusters). */
+export function graphemeLength(text: string): number {
+  const s = text.replace(/\s+/g, " ").trim();
+  if (!s) return 0;
+  const seg = graphemeSegmenter();
+  if (seg) return [...seg.segment(s)].length;
+  return [...s].length;
+}
+
+/** Combined headline + single space + body grapheme length. */
+export function combinedGraphemeLength(headline: string, body: string): number {
+  const h = headline.trim();
+  const b = body.trim();
+  if (!h && !b) return 0;
+  if (!h) return graphemeLength(b);
+  if (!b) return graphemeLength(h);
+  return graphemeLength(`${h} ${b}`);
+}
+
+function graphemesOf(text: string): string[] {
+  const s = text.replace(/\s+/g, " ").trim();
+  if (!s) return [];
+  const seg = graphemeSegmenter();
+  if (seg) return [...seg.segment(s)].map((x) => x.segment);
+  return [...s];
 }
 
 function trimWords(text: string, limit: number, ellipsis = false) {
@@ -30,16 +70,27 @@ function trimWords(text: string, limit: number, ellipsis = false) {
 function trimBodyByGraphemes(headline: string, body: string, maxGraphemes: number) {
   const b = body.trim();
   const head = headline.trim();
-  if (graphemeLength(`${head} ${b}`) <= maxGraphemes) return b;
-  const budget = Math.max(0, maxGraphemes - graphemeLength(head) - 1);
+  if (combinedGraphemeLength(head, b) <= maxGraphemes) return b;
+  const budget = Math.max(0, maxGraphemes - graphemeLength(head) - (head && b ? 1 : 0));
   if (budget <= 0) return "";
-  const chars = [...b];
+  const chars = graphemesOf(b);
   if (chars.length <= budget) return b;
   let cut = chars.slice(0, budget).join("").trim();
   // Prefer cutting on a whitespace boundary when possible.
   const sp = cut.lastIndexOf(" ");
   if (sp >= Math.floor(budget * 0.55)) cut = cut.slice(0, sp).trim();
   return cut ? `${cut.replace(TRAIL_PUNCT, "")}…` : "";
+}
+
+/** Soft headline grapheme cap (~2 lines at card type). */
+function trimHeadlineByGraphemes(headline: string, maxHeadGraphemes: number) {
+  const h = headline.trim();
+  if (graphemeLength(h) <= maxHeadGraphemes) return h;
+  const chars = graphemesOf(h);
+  let cut = chars.slice(0, maxHeadGraphemes).join("").trim();
+  const sp = cut.lastIndexOf(" ");
+  if (sp >= Math.floor(maxHeadGraphemes * 0.5)) cut = cut.slice(0, sp).trim();
+  return cut.replace(TRAIL_PUNCT, "");
 }
 
 /**
@@ -60,7 +111,7 @@ export function tidyTruncatedBody(body: string, maxOrphanWords = 2): string {
 
   let lastSent = -1;
   for (let i = 0; i < words.length; i++) {
-    if (SENT_END.test(words[i])) lastSent = i;
+    if (SENT_END.test(words[i]!)) lastSent = i;
   }
   if (lastSent < 0) return raw;
 
@@ -83,9 +134,9 @@ export function tidyTruncatedBody(body: string, maxOrphanWords = 2): string {
 
 /**
  * Fit a card edition for storage / API / display:
- * 1) headline+body ≤ maxWords whitespace words (trim body, then headline)
- * 2) combined graphemes ≤ maxGraphemes (trim body further)
- * 3) prefer a complete sentence when the remaining body stays meaningful
+ * 1) soft whitespace-word ceiling
+ * 2) hard combined graphemes ≤ maxGraphemes (headline then body)
+ * 3) tidy sentence end, then grapheme trim again so tidy cannot overflow
  */
 export function fitCardEdition(
   headline: string,
@@ -94,11 +145,11 @@ export function fitCardEdition(
 ): { headline: string; body: string } {
   const maxWords = opts?.maxWords ?? MAX_CARD_WORDS;
   const maxGraphemes = opts?.maxGraphemes ?? MAX_CARD_GRAPHEMES;
-  let h = headline.trim();
-  let b = body.trim();
+  let h = headline.trim().replace(/\s+/g, " ");
+  let b = body.trim().replace(/\s+/g, " ");
 
-  const maxHead = Math.min(12, Math.max(4, Math.floor(maxWords * 0.25)));
-  if (wordsOf(h).length > maxHead) h = trimWords(h, maxHead).replace(/\.$/, "");
+  const maxHeadWords = Math.min(14, Math.max(4, Math.floor(maxWords * 0.25)));
+  if (wordsOf(h).length > maxHeadWords) h = trimWords(h, maxHeadWords).replace(/\.$/, "");
 
   const bodyBudget = Math.max(0, maxWords - wordsOf(h).length);
   if (wordsOf(b).length > bodyBudget) b = trimWords(b, bodyBudget, true);
@@ -110,8 +161,21 @@ export function fitCardEdition(
     h = trimWords(h, wordsOf(h).length - 1).replace(/\.$/, "");
   }
 
+  // Headline soft grapheme cap (~2 lines); leave room for body.
+  const maxHeadGraphemes = Math.min(120, Math.max(40, Math.floor(maxGraphemes * 0.3)));
+  h = trimHeadlineByGraphemes(h, maxHeadGraphemes);
+
   b = trimBodyByGraphemes(h, b, maxGraphemes);
   b = tidyTruncatedBody(b);
+  // Tidy can re-expand — hard clamp again.
+  b = trimBodyByGraphemes(h, b, maxGraphemes);
+
+  // If headline alone exceeds budget, chop further.
+  while (combinedGraphemeLength(h, b) > maxGraphemes && wordsOf(h).length > 3) {
+    h = trimWords(h, wordsOf(h).length - 1).replace(/\.$/, "");
+    b = trimBodyByGraphemes(h, b, maxGraphemes);
+  }
+
   return { headline: h, body: b };
 }
 
