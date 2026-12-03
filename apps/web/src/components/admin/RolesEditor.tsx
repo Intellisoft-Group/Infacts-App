@@ -62,7 +62,7 @@ function scopeOf(name: string) {
 export default function RolesEditor({ roles, areas, canEdit, initialRole }: { roles: RoleRow[]; areas: string[]; canEdit: boolean; initialRole?: string }) {
   const router = useRouter();
   const { notify, toastNode } = useToast();
-  const { ask, promptNode } = usePrompt();
+  const { ask, confirm: askConfirm, promptNode } = usePrompt();
   const [state, setState] = useState<Record<string, Record<string, string>>>(() => Object.fromEntries(roles.map((r) => [r.id, { ...r.permissions }])));
   const [dirty, setDirty] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState<string | null>(null);
@@ -119,7 +119,14 @@ export default function RolesEditor({ roles, areas, canEdit, initialRole }: { ro
   }
 
   async function del() {
-    if (!sel || !window.confirm(`Delete role “${sel.name}”?`)) return;
+    if (!sel) return;
+    const ok = await askConfirm({
+      title: "Delete role",
+      message: `Delete role “${sel.name}”?`,
+      tone: "danger",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     try {
       await call("DELETE", `/api/v1/admin/roles/${sel.id}`);
       notify("Role deleted");

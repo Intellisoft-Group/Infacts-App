@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { adminApi, call, useToast } from "./client";
+import { adminApi, call, usePrompt, useToast } from "./client";
 import { fmtNum } from "./ui";
 import { LogoMark } from "../Logo";
 
@@ -29,6 +29,7 @@ export default function PushComposer({
 }) {
   const router = useRouter();
   const { notify, toastNode } = useToast();
+  const { confirm: askConfirm, promptNode } = usePrompt();
   const [storyId, setStoryId] = useState("");
   const [title, setTitle] = useState("");
   const [msg, setMsg] = useState("");
@@ -111,7 +112,14 @@ export default function PushComposer({
     if (over) return notify("Title is 50 characters at most and the message 120", true);
     if (audience === "place" && !place) return notify("Pick a place for this send", true);
     if (mode === "send" && when === "later" && !at) return notify("Pick a time to schedule", true);
-    if (mode === "send" && when === "now" && !window.confirm("Send this notification now?")) return;
+    if (mode === "send" && when === "now") {
+      const ok = await askConfirm({
+        title: "Send notification",
+        message: "Send this notification now?",
+        confirmLabel: "Send now",
+      });
+      if (!ok) return;
+    }
     setBusy(true);
     try {
       const scheduled = mode === "send" && when === "later" && at ? new Date(at).toISOString() : "";
@@ -368,6 +376,7 @@ export default function PushComposer({
           ))}
         </section>
       </aside>
+      {promptNode}
       {toastNode}
     </div>
   );

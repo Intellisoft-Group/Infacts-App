@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { adminApi, call, Modal, useToast } from "./client";
+import { adminApi, call, Modal, usePrompt, useToast } from "./client";
 import { ResourceForm, type Fld } from "./ResourceManager";
 import { Badge, EmptyState, fmtDate } from "./ui";
 
@@ -144,6 +144,7 @@ export default function FeedPublisherTree({ canEdit }: { canEdit: boolean }) {
   const [open, setOpen] = useState<Record<string, boolean>>({ __ungrouped: true });
   const [modal, setModal] = useState<null | { kind: "publisher" | "feed"; row?: any; publisherId?: string }>(null);
   const { notify, toastNode } = useToast();
+  const { confirm: askConfirm, promptNode } = usePrompt();
 
   const load = useCallback(async () => {
     try {
@@ -201,7 +202,13 @@ export default function FeedPublisherTree({ canEdit }: { canEdit: boolean }) {
   }
 
   async function removeFeed(id: string) {
-    if (!window.confirm("Delete this feed?")) return;
+    const ok = await askConfirm({
+      title: "Delete feed",
+      message: "Delete this feed?",
+      tone: "danger",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     try {
       await call("DELETE", `${adminApi("r/sourcefeeds")}/${id}`);
       notify("Feed deleted");
@@ -212,7 +219,13 @@ export default function FeedPublisherTree({ canEdit }: { canEdit: boolean }) {
   }
 
   async function removePublisher(id: string) {
-    if (!window.confirm("Delete this publisher? Feeds become ungrouped.")) return;
+    const ok = await askConfirm({
+      title: "Delete publisher",
+      message: "Delete this publisher? Feeds become ungrouped.",
+      tone: "danger",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     try {
       await call("DELETE", `${adminApi("r/sourcepublishers")}/${id}`);
       notify("Publisher deleted");
@@ -466,6 +479,7 @@ export default function FeedPublisherTree({ canEdit }: { canEdit: boolean }) {
           />
         </Modal>
       )}
+      {promptNode}
       {toastNode}
     </section>
   );

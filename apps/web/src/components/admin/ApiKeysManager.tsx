@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { call, useToast } from "./client";
+import { call, usePrompt, useToast } from "./client";
 import { Badge, EmptyState, fmtDate } from "./ui";
 
 export type KeyRow = { id: string; name: string; prefix: string; active: boolean; lastUsedAt: string | null; createdAt: string };
@@ -9,6 +9,7 @@ export type KeyRow = { id: string; name: string; prefix: string; active: boolean
 export default function ApiKeysManager({ keys, canEdit }: { keys: KeyRow[]; canEdit: boolean }) {
   const router = useRouter();
   const { notify, toastNode } = useToast();
+  const { confirm: askConfirm, promptNode } = usePrompt();
   const [name, setName] = useState("");
   const [fresh, setFresh] = useState<string | null>(null);
 
@@ -83,7 +84,13 @@ export default function ApiKeysManager({ keys, canEdit }: { keys: KeyRow[]; canE
                     <button
                       className="btn sm danger"
                       onClick={async () => {
-                        if (!window.confirm("Delete this key?")) return;
+                        const ok = await askConfirm({
+                          title: "Delete API key",
+                          message: "Delete this key?",
+                          tone: "danger",
+                          confirmLabel: "Delete",
+                        });
+                        if (!ok) return;
                         await call("DELETE", `/api/v1/admin/api-keys/${k.id}`);
                         router.refresh();
                       }}
@@ -99,6 +106,7 @@ export default function ApiKeysManager({ keys, canEdit }: { keys: KeyRow[]; canE
       </table>
       {keys.length === 0 && <EmptyState title="No partner keys yet" />}
       </div>
+      {promptNode}
       {toastNode}
     </div>
   );

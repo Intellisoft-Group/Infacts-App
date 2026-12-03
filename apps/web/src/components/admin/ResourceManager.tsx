@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { levelLabel } from "@/lib/location-labels";
 import { publicMediaUrl } from "@/lib/media-url";
-import { adminApi, call, Modal, useToast } from "./client";
+import { adminApi, call, Modal, usePrompt, useToast } from "./client";
 import { Badge, fmtDate, fmtInr, fmtNum } from "./ui";
 
 type Col = {
@@ -366,6 +366,7 @@ export default function ResourceManager({
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState<{ row?: any } | null>(null);
   const { notify, toastNode } = useToast();
+  const { confirm: askConfirm, promptNode } = usePrompt();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -389,7 +390,15 @@ export default function ResourceManager({
   }, [load, q]);
 
   async function act(row: any, a: RowAct) {
-    if (a.confirm && !window.confirm(a.confirm)) return;
+    if (a.confirm) {
+      const ok = await askConfirm({
+        title: a.label,
+        message: a.confirm,
+        tone: "danger",
+        confirmLabel: a.label,
+      });
+      if (!ok) return;
+    }
     try {
       await call("PATCH", `${adminApi("r/" + resource)}/${row.id}`, a.body);
       notify(`${a.label} ✓`);
@@ -403,7 +412,13 @@ export default function ResourceManager({
       resource === "media"
         ? "Delete this file permanently? It will be removed from storage and the media library."
         : "Delete this record permanently?";
-    if (!window.confirm(msg)) return;
+    const ok = await askConfirm({
+      title: "Delete",
+      message: msg,
+      tone: "danger",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     try {
       await call("DELETE", `${adminApi("r/" + resource)}/${row.id}`);
       notify("Deleted");
@@ -586,6 +601,7 @@ export default function ResourceManager({
           />
         </Modal>
       )}
+      {promptNode}
       {toastNode}
     </div>
   );

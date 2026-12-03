@@ -100,28 +100,53 @@ export type PromptOptions = {
   minLength?: number;
 };
 
-type PromptState = PromptOptions & {
-  resolve: (value: string | null) => void;
+export type ConfirmOptions = {
+  title: string;
+  message?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  tone?: "primary" | "danger";
 };
+
+export type AlertOptions = {
+  title: string;
+  message?: string;
+  confirmLabel?: string;
+};
+
+type PromptState =
+  | (PromptOptions & { kind: "prompt"; resolve: (value: string | null) => void })
+  | (ConfirmOptions & { kind: "confirm"; resolve: (value: boolean) => void })
+  | (AlertOptions & { kind: "alert"; resolve: () => void });
 
 function PromptDialog({
   state,
   onClose,
 }: {
   state: PromptState;
-  onClose: (value: string | null) => void;
+  onClose: (value: string | null | boolean) => void;
 }) {
-  const [value, setValue] = useState(state.defaultValue ?? "");
+  const [value, setValue] = useState(
+    state.kind === "prompt" ? (state.defaultValue ?? "") : "",
+  );
   const fieldRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
-  const min = state.minLength ?? 1;
+  const min = state.kind === "prompt" ? (state.minLength ?? 1) : 0;
   const trimmed = value.trim();
-  const canSubmit = trimmed.length >= min;
+  const canSubmit = state.kind !== "prompt" || trimmed.length >= min;
+  const isAlert = state.kind === "alert";
+  const tone = state.kind === "alert" ? "primary" : state.tone;
 
   useEffect(() => {
     document.body.classList.add("modal-open");
-    const t = window.setTimeout(() => fieldRef.current?.focus(), 30);
+    const t = window.setTimeout(() => {
+      if (state.kind === "prompt") fieldRef.current?.focus();
+    }, 30);
     const h = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose(null);
+      if (e.key === "Escape") onClose(state.kind === "confirm" ? false : null);
+      if (e.key === "Enter" && state.kind === "confirm") {
+        e.preventDefault();
+        onClose(true);
+      }
     };
     window.addEventListener("keydown", h);
     return () => {
@@ -129,21 +154,35 @@ function PromptDialog({
       document.body.classList.remove("modal-open");
       window.removeEventListener("keydown", h);
     };
-  }, [onClose]);
+  }, [onClose, state.kind]);
 
   function submit() {
-    if (!canSubmit) return;
-    onClose(trimmed);
+    if (state.kind === "prompt") {
+      if (!canSubmit) return;
+      onClose(trimmed);
+      return;
+    }
+    if (state.kind === "confirm") {
+      onClose(true);
+      return;
+    }
+    onClose(null);
   }
 
-  const fieldLabel = state.multiline
-    ? "Reason"
-    : state.inputType === "password"
-      ? "Password"
-      : "Name";
+  const fieldLabel =
+    state.kind === "prompt"
+      ? state.multiline
+        ? "Reason"
+        : state.inputType === "password"
+          ? "Password"
+          : "Name"
+      : null;
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose(null)}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose(state.kind === "confirm" ? false : null)}
+    >
       <div
         className="modal prompt"
         role="dialog"
@@ -153,58 +192,66 @@ function PromptDialog({
       >
         <h2 id="desk-prompt-title">{state.title}</h2>
         {state.message ? <p className="prompt-message">{state.message}</p> : null}
-        <label className="prompt-field">
-          <span className="label">{fieldLabel}</span>
-          {state.multiline ? (
-            <textarea
-              ref={(el) => {
-                fieldRef.current = el;
-              }}
-              className="textarea"
-              rows={3}
-              value={value}
-              placeholder={state.placeholder}
-              onChange={(e) => setValue(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                  e.preventDefault();
-                  submit();
-                }
-              }}
-            />
-          ) : (
-            <input
-              ref={(el) => {
-                fieldRef.current = el;
-              }}
-              className="input"
-              type={state.inputType ?? "text"}
-              value={value}
-              placeholder={state.placeholder}
-              onChange={(e) => setValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  submit();
-                }
-              }}
-            />
-          )}
-          {state.minLength && state.minLength > 1 ? (
-            <span className="prompt-hint">At least {state.minLength} characters</span>
-          ) : null}
-        </label>
+        {state.kind === "prompt" ? (
+          <label className="prompt-field">
+            <span className="label">{fieldLabel}</span>
+            {state.multiline ? (
+              <textarea
+                ref={(el) => {
+                  fieldRef.current = el;
+                }}
+                className="textarea"
+                rows={3}
+                value={value}
+                placeholder={state.placeholder}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                    e.preventDefault();
+                    submit();
+                  }
+                }}
+              />
+            ) : (
+              <input
+                ref={(el) => {
+                  fieldRef.current = el;
+                }}
+                className="input"
+                type={state.inputType ?? "text"}
+                value={value}
+                placeholder={state.placeholder}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    submit();
+                  }
+                }}
+              />
+            )}
+            {state.minLength && state.minLength > 1 ? (
+              <span className="prompt-hint">At least {state.minLength} characters</span>
+            ) : null}
+          </label>
+        ) : null}
         <div className="prompt-actions">
-          <button type="button" className="btn" onClick={() => onClose(null)}>
-            {state.cancelLabel ?? "Cancel"}
-          </button>
+          {!isAlert ? (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => onClose(state.kind === "confirm" ? false : null)}
+            >
+              {state.cancelLabel ?? "Cancel"}
+            </button>
+          ) : null}
           <button
             type="button"
-            className={`btn ${state.tone === "danger" ? "danger" : "primary"}`}
+            className={`btn ${tone === "danger" ? "danger" : "primary"}`}
             disabled={!canSubmit}
             onClick={submit}
           >
-            {state.confirmLabel ?? "Continue"}
+            {state.confirmLabel ?? (isAlert ? "OK" : state.kind === "confirm" ? "Confirm" : "Continue")}
           </button>
         </div>
       </div>
@@ -212,20 +259,42 @@ function PromptDialog({
   );
 }
 
-/** Branded Desk replacement for window.prompt — render `promptNode` once in the tree. */
+/** Branded Desk replacement for window.prompt / confirm / alert — render `promptNode` once. */
 export function usePrompt() {
   const [state, setState] = useState<PromptState | null>(null);
+
   const ask = useCallback((opts: PromptOptions) => {
     return new Promise<string | null>((resolve) => {
-      setState({ ...opts, resolve });
+      setState({ ...opts, kind: "prompt", resolve });
     });
   }, []);
-  const close = useCallback((value: string | null) => {
+
+  const confirm = useCallback((opts: ConfirmOptions) => {
+    return new Promise<boolean>((resolve) => {
+      setState({ ...opts, kind: "confirm", resolve });
+    });
+  }, []);
+
+  const alert = useCallback((opts: AlertOptions) => {
+    return new Promise<void>((resolve) => {
+      setState({
+        ...opts,
+        kind: "alert",
+        resolve: () => resolve(),
+      });
+    });
+  }, []);
+
+  const close = useCallback((value: string | null | boolean) => {
     setState((cur) => {
-      cur?.resolve(value);
+      if (!cur) return null;
+      if (cur.kind === "prompt") cur.resolve(typeof value === "string" ? value : null);
+      else if (cur.kind === "confirm") cur.resolve(value === true);
+      else cur.resolve();
       return null;
     });
   }, []);
+
   const promptNode = state ? <PromptDialog state={state} onClose={close} /> : null;
-  return { ask, promptNode };
+  return { ask, confirm, alert, promptNode };
 }

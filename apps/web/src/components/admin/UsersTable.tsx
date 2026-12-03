@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useState } from "react";
-import { call, useToast } from "./client";
+import { call, usePrompt, useToast } from "./client";
 import { Badge, EmptyState, Icon, fmtDate, fmtNum } from "./ui";
 
 export default function UsersTable({
@@ -19,6 +19,7 @@ export default function UsersTable({
   const [kind, setKind] = useState(readersOnly ? "READER" : "");
   const [guest, setGuest] = useState("0");
   const { notify, toastNode } = useToast();
+  const { confirm: askConfirm, alert: askAlert, promptNode } = usePrompt();
   const limit = 30;
 
   const load = useCallback(async () => {
@@ -59,9 +60,10 @@ export default function UsersTable({
       const lines = (r.item.phoneHistory ?? []).map(
         (h) => `${fmtDate(h.createdAt, false)} · ${h.reason} · ${(h.oldPhone ?? "—")} → ${h.newPhone}`
       );
-      window.alert(
-        `Current: ${r.item.phone ?? "—"}\n\nPhone history:\n${lines.length ? lines.join("\n") : "(none yet)"}`
-      );
+      await askAlert({
+        title: "Phone history",
+        message: `Current: ${r.item.phone ?? "—"}\n\n${lines.length ? lines.join("\n") : "(none yet)"}`,
+      });
     } catch (e) {
       notify((e as Error).message, true);
     }
@@ -177,7 +179,13 @@ export default function UsersTable({
                         <button
                           className="btn sm danger"
                           onClick={async () => {
-                            if (!window.confirm("Delete this user and their activity?")) return;
+                            const ok = await askConfirm({
+                              title: "Delete user",
+                              message: "Delete this user and their activity?",
+                              tone: "danger",
+                              confirmLabel: "Delete",
+                            });
+                            if (!ok) return;
                             try {
                               await call("DELETE", `/api/v1/admin/users/${u.id}`);
                               notify("User deleted");
@@ -219,6 +227,7 @@ export default function UsersTable({
           </div>
         </div>
       )}
+      {promptNode}
       {toastNode}
     </div>
   );

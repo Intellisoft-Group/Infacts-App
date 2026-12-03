@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { publicMediaUrl } from "@/lib/media-url";
 import { timeAgo } from "@/lib/time-ago";
 import { fmtNum } from "./ui";
-import { Modal, adminApi, call, csrfHeaders, useToast } from "./client";
+import { Modal, adminApi, call, csrfHeaders, usePrompt, useToast } from "./client";
 
 type MediaItem = {
   id: string;
@@ -64,6 +64,7 @@ export default function MediaLibrary({ canEdit }: { canEdit: boolean }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const { notify, toastNode } = useToast();
+  const { confirm: askConfirm, promptNode } = usePrompt();
 
   const [items, setItems] = useState<MediaItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -158,7 +159,13 @@ export default function MediaLibrary({ canEdit }: { canEdit: boolean }) {
 
   async function remove(item: MediaItem) {
     if (!canEdit) return;
-    if (!window.confirm("Delete this file permanently? It will be removed from storage and the media library.")) return;
+    const ok = await askConfirm({
+      title: "Delete file",
+      message: "Delete this file permanently? It will be removed from storage and the media library.",
+      tone: "danger",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     try {
       await call("DELETE", `${adminApi("r/media")}/${item.id}`);
       notify("Deleted");
@@ -390,6 +397,7 @@ export default function MediaLibrary({ canEdit }: { canEdit: boolean }) {
         </Modal>
       )}
 
+      {promptNode}
       {toastNode}
     </section>
   );

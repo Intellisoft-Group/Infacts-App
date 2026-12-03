@@ -30,7 +30,7 @@ export type NewsArticleRow = {
 export default function NewsArticlesTable({ rows, canEdit }: { rows: NewsArticleRow[]; canEdit: boolean }) {
   const router = useRouter();
   const { notify, toastNode } = useToast();
-  const { ask, promptNode } = usePrompt();
+  const { ask, confirm: askConfirm, promptNode } = usePrompt();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
 
@@ -53,7 +53,13 @@ export default function NewsArticlesTable({ rows, canEdit }: { rows: NewsArticle
 
   async function bulk(action: "publish" | "reject" | "archive", confirmMsg: string, needReason?: string) {
     if (!selected.size) return;
-    if (!window.confirm(confirmMsg.replace("{n}", String(selected.size)))) return;
+    const ok = await askConfirm({
+      title: action === "reject" ? "Reject articles" : action === "publish" ? "Publish articles" : "Archive articles",
+      message: confirmMsg.replace("{n}", String(selected.size)),
+      tone: action === "reject" || action === "archive" ? "danger" : "primary",
+      confirmLabel: action === "reject" ? "Reject" : action === "publish" ? "Publish" : "Archive",
+    });
+    if (!ok) return;
     let reason: string | undefined;
     if (needReason) {
       const r = await ask({
@@ -98,12 +104,14 @@ export default function NewsArticlesTable({ rows, canEdit }: { rows: NewsArticle
       notify("Select draft or archived articles to delete permanently (publish/review must be archived first)", true);
       return;
     }
-    if (
-      !window.confirm(
-        `Permanently delete ${targets.length} draft/archived article(s)? This cannot be undone.`
-      )
-    ) {
-      return;
+    {
+      const ok = await askConfirm({
+        title: "Delete permanently",
+        message: `Permanently delete ${targets.length} draft/archived article(s)? This cannot be undone.`,
+        tone: "danger",
+        confirmLabel: "Delete",
+      });
+      if (!ok) return;
     }
     setBusy(true);
     let ok = 0;

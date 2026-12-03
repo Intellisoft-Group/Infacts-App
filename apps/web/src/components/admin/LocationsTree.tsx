@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { levelLabel, NEWS_PLACE_HIERARCHY } from "@/lib/location-labels";
-import { adminApi, call, Modal, useToast } from "./client";
+import { adminApi, call, Modal, usePrompt, useToast } from "./client";
 import { ResourceForm, type Fld } from "./ResourceManager";
 
 type Loc = {
@@ -96,6 +96,7 @@ async function fetchLocs(params: Record<string, string>) {
 
 export default function LocationsTree({ canEdit }: { canEdit: boolean }) {
   const { notify, toastNode } = useToast();
+  const { confirm: askConfirm, promptNode } = usePrompt();
   const [roots, setRoots] = useState<Loc[]>([]);
   const [childrenByParent, setChildrenByParent] = useState<Record<string, Loc[]>>({});
   const [open, setOpen] = useState<Set<string>>(() => new Set());
@@ -221,7 +222,13 @@ export default function LocationsTree({ canEdit }: { canEdit: boolean }) {
   }, [roots, open, childrenByParent]);
 
   async function remove(loc: Loc) {
-    if (!window.confirm(`Delete “${loc.name}”? Places under it must be removed first.`)) return;
+    const ok = await askConfirm({
+      title: "Delete place",
+      message: `Delete “${loc.name}”? Places under it must be removed first.`,
+      tone: "danger",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     try {
       await call("DELETE", `${adminApi("r/locations")}/${loc.id}`);
       notify("Deleted");
@@ -413,6 +420,7 @@ export default function LocationsTree({ canEdit }: { canEdit: boolean }) {
           />
         </Modal>
       )}
+      {promptNode}
       {toastNode}
     </div>
   );

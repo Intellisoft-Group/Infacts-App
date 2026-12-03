@@ -1711,6 +1711,7 @@ table.tbl {
   line-height: 1.45;
   color: var(--grey-600);
   font-weight: 500;
+  white-space: pre-wrap;
 }
 .prompt-field {
   display: block;

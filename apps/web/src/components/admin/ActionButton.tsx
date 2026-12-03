@@ -26,14 +26,22 @@ export default function ActionButton({
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const { notify, toastNode } = useToast();
-  const { ask, promptNode } = usePrompt();
+  const { ask, confirm: askConfirm, promptNode } = usePrompt();
   return (
     <>
       <button
         className={`btn ${small ? "sm" : ""} ${tone ?? ""}`}
         disabled={busy}
         onClick={async () => {
-          if (confirm && !window.confirm(confirm)) return;
+          if (confirm) {
+            const ok = await askConfirm({
+              title: label,
+              message: confirm,
+              tone: tone === "danger" ? "danger" : "primary",
+              confirmLabel: label,
+            });
+            if (!ok) return;
+          }
           let extra: Record<string, unknown> = {};
           if (promptReason) {
             const r = await ask({
