@@ -822,19 +822,20 @@ async function flushDigestLang(lang: string) {
     if (stories.length >= DIGEST_MIN_COUNT) {
       const n = stories.length;
       const last = stories[stories.length - 1];
-      // Tray must show the post headline — never "N new stories".
-      const headline =
-        headlineForLang(last.editions, lang, false) ??
-        last.editions.find((e) => e.headline?.trim())?.headline?.trim() ??
-        null;
+      // Exact digest language only — never fall back to another edition's headline.
+      const headline = headlineForLang(last.editions, lang, false);
       if (!headline) {
-        console.warn(`[fcm] digest lang=${lang} count=${n} skipped: no headline`);
+        console.warn(`[fcm] digest lang=${lang} count=${n} skipped: no ${lang} headline`);
         return;
       }
+      const langEditions = last.editions.filter(
+        (e) => normalizeLang(e.language) === lang,
+      );
       const data: Prisma.InputJsonValue = {
         storyId: last.storyId,
         digest: "1",
         count: String(n),
+        lang,
         ...(last.imageUrl ? { imageUrl: String(last.imageUrl) } : {}),
       };
       console.info(`[fcm] digest lang=${lang} count=${n} title=${headline.slice(0, 80)}`);
@@ -844,7 +845,7 @@ async function flushDigestLang(lang: string) {
       ];
       await sendStoryPushNow({
         storyId: last.storyId,
-        editions: last.editions,
+        editions: langEditions.length ? langEditions : last.editions,
         breaking: false,
         kind: last.kind,
         data,
@@ -861,13 +862,21 @@ async function flushDigestLang(lang: string) {
 
     // 1–2 stories in window: send individually (throttled), honor category topics.
     for (const s of stories) {
+      const langEditions = s.editions.filter(
+        (e) => normalizeLang(e.language) === lang,
+      );
+      if (!headlineForLang(langEditions.length ? langEditions : s.editions, lang, false)) {
+        console.warn(`[fcm] digest lang=${lang} story=${s.storyId} skipped: no ${lang} headline`);
+        continue;
+      }
       await sendStoryPushNow({
         storyId: s.storyId,
-        editions: s.editions,
+        editions: langEditions.length ? langEditions : s.editions,
         breaking: false,
         kind: s.kind,
         data: {
           storyId: s.storyId,
+          lang,
           ...(s.imageUrl ? { imageUrl: String(s.imageUrl) } : {}),
         },
         imageUrl: s.imageUrl,
@@ -983,10 +992,16 @@ async function sendStoryPushNow(opts: {
   const sentLangs: string[] = [];
 
   for (const [lang, bucket] of byLang) {
-    // Exact language match only (no cross-language headline fallback).
+    if (opts.onlyLang && lang !== opts.onlyLang) continue;
+    // Exact language match only — never substitute another edition's headline.
     const title =
       opts.forceTitleByLang?.[lang] ?? headlineForLang(opts.editions, lang, breaking);
-    if (!title) continue;
+    if (!title) {
+      console.info(
+        `[fcm] skip lang=${lang} story=${opts.storyId} — no ${lang} headline (no cross-lang fallback)`,
+      );
+      continue;
+    }
 
     const notifData: Prisma.InputJsonValue = {
       storyId: opts.storyId,
