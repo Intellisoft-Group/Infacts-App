@@ -132,6 +132,8 @@ async function summarizeWithSarvam(input: {
   language: string;
   title: string;
   body: string;
+  /** Server-known Location names (most specific first) for place organize. */
+  candidatePlaces?: string[];
 }): Promise<SarvamCardResult | { error: string }> {
   const key = sarvamKey();
   if (!key) return { error: "missing SARVAM_API_KEY" };
@@ -142,8 +144,18 @@ async function summarizeWithSarvam(input: {
   const title = scrubSourceText(input.title || "").slice(0, TITLE_CHAR_CAP);
   if (!source && !title) return { error: "empty source text" };
 
+  const candidates = (input.candidatePlaces ?? [])
+    .map((p) => scrubSourceText(String(p ?? "")).trim())
+    .filter((p) => p.length >= 2)
+    .slice(0, 20);
+
   // Combined headline+body hard max (whitespace words; spaces not counted).
   const maxTotal = MAX_BODY_WORDS; // 60
+  const candidateRule = candidates.length
+    ? `candidatePlaces (from our location tree, most specific first): ${JSON.stringify(candidates)}. ` +
+      `Prefer primaryPlace from candidatePlaces when any fit the story. ` +
+      `Choose the most specific match (town/village before mandal before district before state). `
+    : `primaryPlace: the most specific place the story is about, or null. `;
   const system =
     `Infacts short-news editor. Reply ONLY valid JSON: ` +
     `{"headline":"...","body":"...","places":["..."],"primaryPlace":"...","national":false}. ` +
@@ -154,9 +166,9 @@ async function summarizeWithSarvam(input: {
     `(never over ${maxTotal} combined; spaces do not count as words). ` +
     `Cover who/what/where and why it matters; do not omit the main outcome. ` +
     `Plain sentences; facts only; keep names/places/numbers; no "read more". ` +
-    `places: 0-3 place names from the source (city/town/village/mandal/district/state as written). ` +
-    `primaryPlace: the most specific place the story is about, or null. ` +
-    `national: true only for India-wide / no local place; otherwise false.`;
+    `places: 0-3 place names (prefer candidatePlaces spellings when they fit). ` +
+    candidateRule +
+    `national: true only when no local place applies (India-wide); otherwise false.`;
 
   const user = `Title: ${title || "(none)"}\n\nArticle (excerpt):\n${source || title}`;
 
@@ -237,12 +249,15 @@ export async function buildPunchySummary(input: {
   title: string;
   body: string;
   summary?: string;
+  /** Server Location names to steer Sarvam primaryPlace (most specific first). */
+  candidatePlaces?: string[];
 }): Promise<PunchySummaryResult> {
   const language = (input.language || "en").toLowerCase();
   const ai = await summarizeWithSarvam({
     language,
     title: input.title,
     body: input.body || input.summary || "",
+    candidatePlaces: input.candidatePlaces,
   });
   if ("error" in ai) {
     return { ok: false, reason: ai.error };

@@ -176,30 +176,66 @@ export const GET = wrap(async (req) => {
   });
 
   const qLower = q.toLowerCase();
-  const levelRank = (lv: string) =>
-    lv === "LOCALITY" ? 0 : lv === "MANDAL" ? 1 : lv === "DISTRICT" ? 2 : 3;
+  /** Match quality first, then hierarchy: LOCALITY → MANDAL → DISTRICT → STATE. */
+  const levelRank = (lv: string) => {
+    const n = normalizeLocationLevel(lv);
+    if (n === "LOCALITY") return 0;
+    if (n === "MANDAL") return 1;
+    if (n === "DISTRICT") return 2;
+    if (n === "STATE") return 3;
+    return 4;
+  };
 
   const scored = rows
     .map((l) => {
       const names = [l.name, l.nameTe, l.nameHi, l.nameTa]
         .filter((n): n is string => !!n)
         .map((n) => n.toLowerCase());
-      const prefix = names.some((n) => n.startsWith(qLower))
+      const matchQuality = names.some((n) => n.startsWith(qLower))
         ? 0
         : names.some((n) => n.includes(qLower))
           ? 1
           : 2;
-      return { l, score: prefix * 10 + levelRank(l.level) };
+      return { l, matchQuality, level: levelRank(l.level) };
     })
-    .sort((a, b) => a.score - b.score || a.l.name.localeCompare(b.l.name));
+    .sort(
+      (a, b) =>
+        a.matchQuality - b.matchQuality ||
+        a.level - b.level ||
+        a.l.name.localeCompare(b.l.name),
+    );
 
   const withDistrict = scored.map((s) => ({
     ...s.l,
     districtId: districtIdFromParents(s.l.parent),
   }));
-  const unique = dedupePlaceRows(withDistrict).slice(0, 25);
+  const unique = dedupePlaceRows(withDistrict).slice(0, 24);
+
+  const items = unique.map((l) => mapItem(l));
+
+  // Synthetic NATIONAL — Location DB has no NATIONAL row.
+  const indiaQuery = /^(all\s*)?india|national|భారత|भारत/i.test(q);
+  const allIndia = {
+    id: "",
+    name: "All India",
+    nameTe: null as string | null,
+    nameHi: null as string | null,
+    nameTa: null as string | null,
+    level: "NATIONAL",
+    parentId: null as string | null,
+    postalCode: null as string | null,
+    newsPlaceId: "",
+    breadcrumb: [] as { id: string; name: string; nameTe: string | null; nameHi: string | null; nameTa: string | null; level: string }[],
+    path: "All India",
+  };
+
+  if (indiaQuery) {
+    items.unshift(allIndia);
+  } else if (q.length >= 2) {
+    items.push(allIndia);
+  }
 
   return json({
-    items: unique.map((l) => mapItem(l)),
+    items: items.slice(0, 25),
   });
 });

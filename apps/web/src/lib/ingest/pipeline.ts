@@ -4,6 +4,7 @@ import { cleanEditions, LANGUAGES } from "../stories";
 import { authorIdForCategory } from "../desk-authors";
 import { buildPunchySummary } from "./summary-ai";
 import { organizeStory } from "./organize";
+import { extractPlaceHints } from "./extract-place-hints";
 import { resolveStoryImage } from "./images";
 import { mediaGeoFromLocation } from "../media-geo";
 import { resolveNewsPlaceId } from "../locations";
@@ -234,11 +235,19 @@ export async function processIngestItem(id: string) {
     return { storyId: item.story?.id ?? null, published: false };
   }
 
+  // Server Location tree candidates so Sarvam picks primaryPlace from our hierarchy.
+  const candidatePlaces = await extractPlaceHints(
+    rawTitle,
+    (placeBody || rawBody).slice(0, 8000),
+    16,
+  );
+
   const punchyResult = await buildPunchySummary({
     language,
     title: rawTitle,
     body: rawBody,
     summary: rawBody,
+    candidatePlaces,
   });
   if (!punchyResult.ok) {
     await prisma.ingestItem.update({

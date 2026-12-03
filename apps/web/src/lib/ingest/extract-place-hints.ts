@@ -107,10 +107,9 @@ async function expandLatinHints(hints: string[], stateIds: string[], cap: number
 }
 
 /**
- * Staged place-name scan:
- * 1) STATES across India
- * 2) DISTRICT / LOCALITY / MANDAL under matched states
- * 3) Fuzzy expand Latin hints (Sarvam English names) onto DB localities
+ * Staged place-name scan against our Location tree.
+ * Returns most-specific first: LOCALITY/MANDAL/DISTRICT, then STATE.
+ * States are still used to scope descendants even when not listed first.
  */
 export async function extractPlaceHints(
   title: string,
@@ -122,12 +121,14 @@ export async function extractPlaceHints(
   if (text.trim().length < 3) return [];
 
   const out: string[] = [];
+  const stateNames: string[] = [];
 
   const states = (await prisma.location.findMany({
     where: { level: "STATE" },
     select: nameSelect,
   })) as NameRow[];
-  pushMatches(text, states, out, cap);
+  // Collect state hits for scoping; append to output only after local places.
+  pushMatches(text, states, stateNames, Math.min(cap, 4));
 
   const matchedStateIds = states
     .filter((s) => aliases(s).some((a) => a.length >= 3 && text.includes(a.toLowerCase())))
@@ -146,6 +147,7 @@ export async function extractPlaceHints(
     }
   }
 
+  // Prefer LOCALITY → MANDAL → DISTRICT before STATE in the candidate list.
   if (out.length < cap) {
     if (matchedStateIds.length) {
       const { descendantIds } = await import("../locations");
@@ -155,12 +157,19 @@ export async function extractPlaceHints(
         const under = (await prisma.location.findMany({
           where: {
             id: { in: ids },
-            level: { in: ["LOCALITY", "DISTRICT", "MANDAL"] },
+            level: { in: ["LOCALITY", "MANDAL", "DISTRICT"] },
           },
           select: nameSelect,
           take: 4000,
         })) as NameRow[];
-        pushMatches(text, under, out, cap);
+        const byLevel = {
+          LOCALITY: under.filter((r) => r.level === "LOCALITY"),
+          MANDAL: under.filter((r) => r.level === "MANDAL"),
+          DISTRICT: under.filter((r) => r.level === "DISTRICT"),
+        };
+        pushMatches(text, byLevel.LOCALITY, out, cap);
+        pushMatches(text, byLevel.MANDAL, out, cap);
+        pushMatches(text, byLevel.DISTRICT, out, cap);
       }
     } else {
       const districts = (await prisma.location.findMany({
@@ -178,6 +187,11 @@ export async function extractPlaceHints(
     for (const e of expanded) {
       if (!out.some((h) => h.toLowerCase() === e.toLowerCase())) out.push(e);
     }
+  }
+
+  for (const s of stateNames) {
+    if (out.length >= cap) break;
+    if (!out.some((h) => h.toLowerCase() === s.toLowerCase())) out.push(s);
   }
 
   return out.slice(0, cap);

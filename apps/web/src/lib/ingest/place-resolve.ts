@@ -94,6 +94,8 @@ export async function resolvePlaceHints(input: {
   })) as LocRow[];
 
   const primaryKey = primary ? normalizePlaceKey(primary) : "";
+  /** When raw scores are within this band, prefer more specific level before feed scope. */
+  const CLOSE_BAND = 20;
   type Cand = { row: LocRow; score: number; hint: string; inScope: boolean };
   const cands: Cand[] = [];
   for (const hint of hints) {
@@ -108,7 +110,8 @@ export async function resolvePlaceHints(input: {
       // Strong boost for Sarvam primaryPlace so the story's place wins over URL state.
       if (isPrimary) score += 35;
       const inScope = !scopeIds || scopeIds.has(row.id);
-      cands.push({ row, score: inScope ? score + 15 : score, hint, inScope });
+      // Keep feed-scope out of the numeric score so specificity wins on close ties.
+      cands.push({ row, score, hint, inScope });
     }
   }
 
@@ -126,13 +129,22 @@ export async function resolvePlaceHints(input: {
     if (inScopeStrong.length) pool = inScopeStrong;
   }
 
-  // Prefer most specific place when scores are competitive (LOCALITY over STATE).
-  pool.sort(
-    (a, b) =>
-      b.score - a.score ||
+  // Prefer most specific place when scores are competitive (LOCALITY > MANDAL > DISTRICT > STATE),
+  // before feed-scope / views as a tie-break.
+  pool.sort((a, b) => {
+    const scoreDiff = b.score - a.score;
+    if (Math.abs(scoreDiff) <= CLOSE_BAND) {
+      const levelDiff = (LEVEL_SCORE[b.row.level] ?? 0) - (LEVEL_SCORE[a.row.level] ?? 0);
+      if (levelDiff !== 0) return levelDiff;
+      const scopeDiff = Number(b.inScope) - Number(a.inScope);
+      if (scopeDiff !== 0) return scopeDiff;
+    }
+    return (
+      scoreDiff ||
       (LEVEL_SCORE[b.row.level] ?? 0) - (LEVEL_SCORE[a.row.level] ?? 0) ||
-      Number(b.inScope) - Number(a.inScope),
-  );
+      Number(b.inScope) - Number(a.inScope)
+    );
+  });
 
   let top = pool[0]!;
 
