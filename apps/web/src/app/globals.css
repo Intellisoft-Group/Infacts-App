@@ -2142,8 +2142,8 @@ table.tbl {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
-  /* Break long Indic/English tokens so cards still fit the column */
-  overflow-wrap: anywhere;
+  /* Prefer whole words; only break Latin/URL overflow (not mid-Indic) */
+  overflow-wrap: break-word;
   word-break: normal;
   flex: 0 0 auto;
   max-height: 72px; /* 3 × 24px */
@@ -2154,7 +2154,7 @@ table.tbl {
   /* Match Flutter cardBody 15.5/25 — tighter 23.5 caused last-line overflow */
   line-height: 25px;
   color: var(--slate);
-  /* Take leftover space; allow wrap inside long tokens (Telugu/Tamil/etc.) */
+  /* Take leftover space; keep Indic words intact */
   flex: 1 1 0;
   min-height: 0;
   overflow: hidden;
@@ -2162,7 +2162,7 @@ table.tbl {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 6;
   word-break: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   hyphens: manual;
 }
 .scard-date-row {

@@ -4,6 +4,7 @@ import { localizedLabel } from "./langs";
 import { feedDisplayName } from "./feed-label";
 import { cardPlacePin, normalizeLocationLevel } from "./location-labels";
 import { fitCardEdition } from "./card-budget";
+import { stripInvisibleChars } from "./ingest/summary";
 import { readerHeroUrl } from "./ingest/images";
 import { publicMediaUrl } from "./media-url";
 import { wordCount } from "./api";
@@ -180,11 +181,15 @@ export function serializeStory(
         }
       : null,
     editions: s.editions.map((e) => {
-      const fitted = fitCardEdition(e.headline, e.body);
+      // Strip ZWSP/ZWNJ so old app builds never render mid-word “breaks”.
+      const fitted = fitCardEdition(
+        stripInvisibleChars(e.headline),
+        stripInvisibleChars(e.body),
+      );
       return {
         language: e.language,
-        headline: fitted.headline,
-        body: fitted.body,
+        headline: stripInvisibleChars(fitted.headline),
+        body: stripInvisibleChars(fitted.body),
         wordCount: wordCount(fitted.body),
       };
     }),

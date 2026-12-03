@@ -48,7 +48,19 @@ function placeOnly(raw?: string | null) {
   return s.replace(/\s*[-–—,]?\s*\d{6}\s*$/, "").trim();
 }
 
-/** Soft-wrap long Indic/URL tokens for display (matches Reader). */
+/** Soft-wrap long Latin/URL tokens only — never split Telugu/Hindi words. */
+function isAsciiSoftBreakToken(token: string) {
+  if (!token) return false;
+  const lower = token.toLowerCase();
+  if (lower.includes("://") || lower.includes("www.") || token.includes("@")) return true;
+  let ascii = 0;
+  for (const ch of token) {
+    const c = ch.codePointAt(0) ?? 0;
+    if (c >= 0x20 && c <= 0x7e) ascii += 1;
+  }
+  return ascii >= Math.ceil([...token].length * 0.85);
+}
+
 function softBreakLongTokens(text: string, maxRun = 10, every = 6) {
   const trimmed = text.trim();
   if (!trimmed) return text;
@@ -56,7 +68,7 @@ function softBreakLongTokens(text: string, maxRun = 10, every = 6) {
     .split(/\s+/)
     .map((token) => {
       const chars = [...token];
-      if (chars.length <= maxRun) return token;
+      if (chars.length <= maxRun || !isAsciiSoftBreakToken(token)) return token;
       let out = "";
       chars.forEach((ch, i) => {
         if (i > 0 && i % every === 0) out += "\u200B";
