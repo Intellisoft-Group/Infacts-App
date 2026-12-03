@@ -167,50 +167,74 @@ export async function extractPlaceHints(
     }
   }
 
-  // Feed HQ scope when article text has no state name.
+  // Feed HQ → state (or district) for district-first scan — never load whole-state localities up front.
+  let feedDistrictId: string | null = null;
   if (!matchedStateIds.length && scopeLocationId) {
     try {
       const chain = await ancestorsOf(scopeLocationId);
       const state = chain.find((r) => r.level === "STATE");
+      const district = chain.find((r) => r.level === "DISTRICT");
       if (state) matchedStateIds.push(state.id);
-      else matchedStateIds.push(scopeLocationId);
+      if (district) feedDistrictId = district.id;
+      else if (!state) matchedStateIds.push(scopeLocationId);
     } catch {
       /* ignore bad scope */
     }
   }
 
-  // Prefer LOCALITY → MANDAL → DISTRICT before STATE in the candidate list.
+  // District-first, then LOCALITY/MANDAL only under matched districts (keeps ingest fast).
   if (out.length < cap) {
+    let districts: NameRow[] = [];
     if (matchedStateIds.length) {
-      const idSets = await Promise.all(matchedStateIds.slice(0, 3).map((id) => descendantIds(id, 2500)));
-      const ids = [...new Set(idSets.flat())];
-      await pushUnderIds(text, ids, out, cap);
+      const idSets = await Promise.all(matchedStateIds.slice(0, 3).map((id) => descendantIds(id, 400)));
+      const underState = [...new Set(idSets.flat())];
+      districts = (await prisma.location.findMany({
+        where: { id: { in: underState }, level: "DISTRICT" },
+        select: nameSelect,
+        take: 200,
+      })) as NameRow[];
+      // Direct children often are districts.
+      if (!districts.length) {
+        districts = (await prisma.location.findMany({
+          where: { parentId: { in: matchedStateIds }, level: "DISTRICT" },
+          select: nameSelect,
+          take: 200,
+        })) as NameRow[];
+      }
     } else {
-      // No state: match districts, then LOCALITY/MANDAL under those districts.
-      const districts = (await prisma.location.findMany({
+      districts = (await prisma.location.findMany({
         where: { level: "DISTRICT" },
         select: nameSelect,
-        take: 1200,
+        take: 800,
         orderBy: { name: "asc" },
       })) as NameRow[];
-      const districtHits: NameRow[] = [];
-      const tmp: string[] = [];
-      pushMatches(text, districts, tmp, Math.min(cap, 6));
-      for (const name of tmp) {
-        const row = districts.find((d) =>
-          aliases(d).some((a) => a.toLowerCase() === name.toLowerCase()),
-        );
-        if (row && !districtHits.some((h) => h.id === row.id)) districtHits.push(row);
-      }
-      pushMatches(text, districtHits.length ? districtHits : districts, out, cap);
+    }
 
-      if (out.length < cap && districtHits.length) {
-        const idSets = await Promise.all(
-          districtHits.slice(0, 5).map((d) => descendantIds(d.id, 2500)),
-        );
-        const ids = [...new Set(idSets.flat())];
-        await pushUnderIds(text, ids, out, cap);
-      }
+    const districtHits: NameRow[] = [];
+    const tmp: string[] = [];
+    pushMatches(text, districts, tmp, Math.min(cap, 6));
+    for (const name of tmp) {
+      const row = districts.find((d) =>
+        aliases(d).some((a) => a.toLowerCase() === name.toLowerCase()),
+      );
+      if (row && !districtHits.some((h) => h.id === row.id)) districtHits.push(row);
+    }
+    pushMatches(text, districtHits.length ? districtHits : districts, out, cap);
+
+    // Prefer text-matched districts; else feed district only (never whole-state locality BFS).
+    const expandIds = (
+      districtHits.length
+        ? districtHits
+        : feedDistrictId
+          ? [{ id: feedDistrictId }]
+          : []
+    )
+      .slice(0, 3)
+      .map((d) => d.id);
+    if (out.length < cap && expandIds.length) {
+      const idSets = await Promise.all(expandIds.map((id) => descendantIds(id, 600)));
+      const ids = [...new Set(idSets.flat())];
+      await pushUnderIds(text, ids, out, cap);
     }
   }
 
