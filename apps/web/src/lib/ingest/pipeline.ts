@@ -430,8 +430,8 @@ export async function processIngestItem(id: string) {
     where: { id: item.id },
     data: {
       categoryId: organized.categoryId,
-      locationId: organized.locationId,
-      reach: organized.reach,
+      locationId,
+      reach,
       bunnyImageUrl: image.heroUrl,
       bunnyObjectKey: image.objectKey,
       fallbackImageUrl:

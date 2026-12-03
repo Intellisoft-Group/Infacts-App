@@ -211,9 +211,8 @@ export async function organizeStory(input: OrganizeInput) {
     // Honest NATIONAL when no solid match (or national URL with no local hit).
     reach = "NATIONAL";
   }
-  // Keep a strong local/district pin even when URL/Sarvam says national.
-  const strongLocal = resolvedLocal && place.confidence >= 0.7;
-  if (nationalHint && !strongLocal) {
+  // Only force NATIONAL when no local/district pin was resolved.
+  if (nationalHint && !resolvedLocal) {
     locationId = null;
     reach = "NATIONAL";
   }

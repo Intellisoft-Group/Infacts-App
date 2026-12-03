@@ -44,6 +44,9 @@ export const PATCH = wrap(async (req) => {
   }
   if (Array.isArray(b.topics)) data.topics = b.topics.filter((t: unknown) => typeof t === "string").slice(0, 30);
 
+  // Profile fields first — FCM upsert must not block language/location saves.
+  await prisma.user.update({ where: { id: u.id }, data });
+
   if (typeof b.fcmToken === "string" && b.fcmToken) {
     const onFeed =
       typeof b.onFeed === "boolean"
@@ -53,23 +56,26 @@ export const PATCH = wrap(async (req) => {
           : undefined;
     const feedStamp =
       onFeed === true ? new Date() : onFeed === false ? null : undefined;
-    await prisma.fcmToken.upsert({
-      where: { token: b.fcmToken },
-      update: {
-        userId: u.id,
-        platform: str(b.platform, 20) ?? "android",
-        ...(feedStamp !== undefined ? { activeOnFeedAt: feedStamp } : {}),
-      },
-      create: {
-        token: b.fcmToken,
-        userId: u.id,
-        platform: str(b.platform, 20) ?? "android",
-        activeOnFeedAt: feedStamp === undefined ? null : feedStamp,
-      },
-    });
+    try {
+      await prisma.fcmToken.upsert({
+        where: { token: b.fcmToken },
+        update: {
+          userId: u.id,
+          platform: str(b.platform, 20) ?? "android",
+          ...(feedStamp !== undefined ? { activeOnFeedAt: feedStamp } : {}),
+        },
+        create: {
+          token: b.fcmToken,
+          userId: u.id,
+          platform: str(b.platform, 20) ?? "android",
+          activeOnFeedAt: feedStamp === undefined ? null : feedStamp,
+        },
+      });
+    } catch (e) {
+      console.warn("[me] fcmToken upsert failed", (e as Error)?.message ?? e);
+    }
   }
 
-  await prisma.user.update({ where: { id: u.id }, data });
   const full = await loadUserWithStaff(u.id);
   return json({ user: serializeUser(full as UserWithStaff) });
 });

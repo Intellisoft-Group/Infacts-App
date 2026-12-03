@@ -54,7 +54,7 @@ export default function BreakingDesk({
 
   async function publish(e: React.FormEvent) {
     e.preventDefault();
-    if (words > 60) return notify("Headline + body must be ≤ 60 whitespace words combined", true);
+    if (words > 80) return notify("Headline + body must be ≤ 80 whitespace words combined", true);
     setBusy(true);
     try {
       await call("POST", "/api/v1/admin/stories", {
@@ -181,7 +181,7 @@ export default function BreakingDesk({
             <label className="field" style={{ marginBottom: 0 }}>
               <span className="label" style={{ display: "flex", justifyContent: "space-between" }}>
                 <span>Body</span>
-                <span className={`count${words > 60 ? " over" : ""}`}>{words} / 60 combined</span>
+                <span className={`count${words > 80 ? " over" : ""}`}>{words} / 80 combined</span>
               </span>
               <textarea className="textarea" required value={body} onChange={(e) => setBody(e.target.value)} />
             </label>
@@ -284,7 +284,7 @@ export default function BreakingDesk({
               <button type="button" role="switch" aria-checked={true} aria-label="Push to all readers" className="switch sm" disabled aria-disabled="true" />
             </div>
             <span className="help">Every breaking news card alerts every registered device (headline only).</span>
-            <button className="btn primary block" disabled={busy || words > 60}>
+            <button className="btn primary block" disabled={busy || words > 80}>
               {busy ? "Publishing…" : "Pin as breaking"}
             </button>
           </form>

@@ -1,6 +1,6 @@
 import { json } from "@/lib/api";
 import { ApiError, wrap } from "@/lib/http";
-import { publishDueStories } from "@/lib/stories";
+import { publishDueStories, retryPendingAutoPushes } from "@/lib/stories";
 import { ingestDueFeeds, processPendingIngest } from "@/lib/ingest/pipeline";
 import { flushPendingStoryDigests } from "@/lib/notify";
 
@@ -38,7 +38,14 @@ async function run(req: Request, ctx: { params: Promise<{ job: string }> }) {
   if (job === "publish-due") {
     const published = await publishDueStories();
     await flushPendingStoryDigests().catch(() => {});
-    return json({ ok: true, job, published, at: new Date().toISOString() });
+    const pushRetry = await retryPendingAutoPushes().catch(() => 0);
+    return json({
+      ok: true,
+      job,
+      published,
+      pushRetry,
+      at: new Date().toISOString(),
+    });
   }
   if (job === "ingest-feeds") {
     const result = await ingestDueFeeds();
