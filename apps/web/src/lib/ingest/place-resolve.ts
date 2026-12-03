@@ -40,17 +40,49 @@ function aliases(row: LocRow) {
   return [row.name, row.nameTe, row.nameHi, row.nameTa, row.nameKn].filter(Boolean) as string[];
 }
 
+/** NFC + lower for Indic / mixed script compare (Latin normalizePlaceKey zeroes non-ASCII). */
+function unicodePlaceKey(name: string): string {
+  return name.normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function hasNonLatinScript(s: string): boolean {
+  return /[^\u0000-\u007f]/.test(s);
+}
+
 function scoreMatch(hint: string, row: LocRow): number {
-  const hintKey = normalizePlaceKey(hint);
-  if (!hintKey) return 0;
+  const levelBonus = LEVEL_SCORE[row.level] ?? 0;
   let best = 0;
-  for (const alias of aliases(row)) {
-    const key = normalizePlaceKey(alias);
-    if (!key) continue;
-    if (key === hintKey) best = Math.max(best, 100 + (LEVEL_SCORE[row.level] ?? 0));
-    else if (isNearPlaceName(key, hintKey)) best = Math.max(best, 80 + (LEVEL_SCORE[row.level] ?? 0));
-    else if (key.includes(hintKey) || hintKey.includes(key)) best = Math.max(best, 60 + (LEVEL_SCORE[row.level] ?? 0));
+
+  const hintKey = normalizePlaceKey(hint);
+  if (hintKey) {
+    for (const alias of aliases(row)) {
+      const key = normalizePlaceKey(alias);
+      if (!key) continue;
+      if (key === hintKey) best = Math.max(best, 100 + levelBonus);
+      else if (isNearPlaceName(key, hintKey)) best = Math.max(best, 80 + levelBonus);
+      else if (key.includes(hintKey) || hintKey.includes(key)) best = Math.max(best, 60 + levelBonus);
+    }
   }
+
+  // Telugu/Hindi/etc. hints: match raw script aliases (nameTe/nameHi/…).
+  if (hasNonLatinScript(hint) || !hintKey) {
+    const hintU = unicodePlaceKey(hint);
+    if (hintU.length >= 2) {
+      for (const alias of aliases(row)) {
+        if (!hasNonLatinScript(alias) && hintKey) continue;
+        const aliasU = unicodePlaceKey(alias);
+        if (!aliasU || aliasU.length < 2) continue;
+        if (aliasU === hintU) best = Math.max(best, 100 + levelBonus);
+        else if (aliasU.includes(hintU) || hintU.includes(aliasU)) {
+          // Require meaningful overlap so single-character Indic noise does not pin.
+          if (Math.min(aliasU.length, hintU.length) >= 2) {
+            best = Math.max(best, 80 + levelBonus);
+          }
+        }
+      }
+    }
+  }
+
   return best;
 }
 

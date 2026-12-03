@@ -240,6 +240,8 @@ export async function processIngestItem(id: string) {
     rawTitle,
     (placeBody || rawBody).slice(0, 8000),
     16,
+    [],
+    item.sourceFeed.locationId,
   );
 
   const punchyResult = await buildPunchySummary({

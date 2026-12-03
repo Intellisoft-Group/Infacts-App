@@ -38,6 +38,20 @@ function looksLikeBoilerplate(text: string) {
   );
 }
 
+/** English dateline / place lead on Indic pages (e.g. "Vijayawada: …", "Ongole — …"). */
+function looksLikeLatinDateline(text: string) {
+  const t = text.trim();
+  if (t.length < 8 || t.length > 220) return false;
+  if (!/^[A-Za-z]/.test(t)) return false;
+  // "City:" / "City —" / "City -" place leads
+  if (/^[A-Za-z][A-Za-z.'\-\s]{2,40}\s*[:\-–—]/.test(t)) return true;
+  // Short capitalized place token at start (Town, District)
+  if (/^[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3}\b/.test(t) && t.split(/\s+/).length <= 18) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * First real article paragraph from the HTML page (skips nav/ads fluff).
  * For te/hi/ta, prefers a paragraph in that script.
@@ -114,7 +128,9 @@ export function placeTextFromHtml(
     if (text.length < 40) continue;
     if (looksLikeBoilerplate(text)) continue;
     if (lang === "te" || lang === "hi" || lang === "ta" || lang === "kn") {
-      if (!hasNativeScript(text, lang) && isMostlyLatin(text)) continue;
+      if (!hasNativeScript(text, lang) && isMostlyLatin(text) && !looksLikeLatinDateline(text)) {
+        continue;
+      }
     }
     paragraphs.push(text);
     if (paragraphs.join("\n").length >= cap) break;

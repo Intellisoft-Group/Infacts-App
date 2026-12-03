@@ -1,5 +1,5 @@
 import { prisma } from "../prisma";
-import { isNearPlaceName, normalizePlaceKey } from "../locations";
+import { ancestorsOf, descendantIds, isNearPlaceName, normalizePlaceKey } from "../locations";
 
 type NameRow = {
   name: string;
@@ -60,6 +60,26 @@ function escapeRe(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+async function pushUnderIds(text: string, ids: string[], out: string[], cap: number) {
+  if (!ids.length || out.length >= cap) return;
+  const under = (await prisma.location.findMany({
+    where: {
+      id: { in: ids },
+      level: { in: ["LOCALITY", "MANDAL", "DISTRICT"] },
+    },
+    select: nameSelect,
+    take: 4000,
+  })) as NameRow[];
+  const byLevel = {
+    LOCALITY: under.filter((r) => r.level === "LOCALITY"),
+    MANDAL: under.filter((r) => r.level === "MANDAL"),
+    DISTRICT: under.filter((r) => r.level === "DISTRICT"),
+  };
+  pushMatches(text, byLevel.LOCALITY, out, cap);
+  pushMatches(text, byLevel.MANDAL, out, cap);
+  pushMatches(text, byLevel.DISTRICT, out, cap);
+}
+
 /**
  * Expand Latin Sarvam place names to canonical DB locality/district names via fuzzy keys.
  */
@@ -67,7 +87,6 @@ async function expandLatinHints(hints: string[], stateIds: string[], cap: number
   const latin = hints.filter((h) => isLatinAlias(h) && normalizePlaceKey(h).length >= 3);
   if (!latin.length || !stateIds.length) return [];
 
-  const { descendantIds } = await import("../locations");
   const idSets = await Promise.all(stateIds.map((id) => descendantIds(id, 2500)));
   const ids = [...new Set(idSets.flat())];
   if (!ids.length) return [];
@@ -109,13 +128,14 @@ async function expandLatinHints(hints: string[], stateIds: string[], cap: number
 /**
  * Staged place-name scan against our Location tree.
  * Returns most-specific first: LOCALITY/MANDAL/DISTRICT, then STATE.
- * States are still used to scope descendants even when not listed first.
+ * States (or feed scopeLocationId) scope descendants when present.
  */
 export async function extractPlaceHints(
   title: string,
   body: string,
   cap = 5,
   extraHints: string[] = [],
+  scopeLocationId?: string | null,
 ): Promise<string[]> {
   const text = `${title}\n${body}\n${extraHints.join("\n")}`.toLowerCase();
   if (text.trim().length < 3) return [];
@@ -147,38 +167,50 @@ export async function extractPlaceHints(
     }
   }
 
+  // Feed HQ scope when article text has no state name.
+  if (!matchedStateIds.length && scopeLocationId) {
+    try {
+      const chain = await ancestorsOf(scopeLocationId);
+      const state = chain.find((r) => r.level === "STATE");
+      if (state) matchedStateIds.push(state.id);
+      else matchedStateIds.push(scopeLocationId);
+    } catch {
+      /* ignore bad scope */
+    }
+  }
+
   // Prefer LOCALITY → MANDAL → DISTRICT before STATE in the candidate list.
   if (out.length < cap) {
     if (matchedStateIds.length) {
-      const { descendantIds } = await import("../locations");
       const idSets = await Promise.all(matchedStateIds.slice(0, 3).map((id) => descendantIds(id, 2500)));
       const ids = [...new Set(idSets.flat())];
-      if (ids.length) {
-        const under = (await prisma.location.findMany({
-          where: {
-            id: { in: ids },
-            level: { in: ["LOCALITY", "MANDAL", "DISTRICT"] },
-          },
-          select: nameSelect,
-          take: 4000,
-        })) as NameRow[];
-        const byLevel = {
-          LOCALITY: under.filter((r) => r.level === "LOCALITY"),
-          MANDAL: under.filter((r) => r.level === "MANDAL"),
-          DISTRICT: under.filter((r) => r.level === "DISTRICT"),
-        };
-        pushMatches(text, byLevel.LOCALITY, out, cap);
-        pushMatches(text, byLevel.MANDAL, out, cap);
-        pushMatches(text, byLevel.DISTRICT, out, cap);
-      }
+      await pushUnderIds(text, ids, out, cap);
     } else {
+      // No state: match districts, then LOCALITY/MANDAL under those districts.
       const districts = (await prisma.location.findMany({
         where: { level: "DISTRICT" },
         select: nameSelect,
-        take: 800,
+        take: 1200,
         orderBy: { name: "asc" },
       })) as NameRow[];
-      pushMatches(text, districts, out, cap);
+      const districtHits: NameRow[] = [];
+      const tmp: string[] = [];
+      pushMatches(text, districts, tmp, Math.min(cap, 6));
+      for (const name of tmp) {
+        const row = districts.find((d) =>
+          aliases(d).some((a) => a.toLowerCase() === name.toLowerCase()),
+        );
+        if (row && !districtHits.some((h) => h.id === row.id)) districtHits.push(row);
+      }
+      pushMatches(text, districtHits.length ? districtHits : districts, out, cap);
+
+      if (out.length < cap && districtHits.length) {
+        const idSets = await Promise.all(
+          districtHits.slice(0, 5).map((d) => descendantIds(d.id, 2500)),
+        );
+        const ids = [...new Set(idSets.flat())];
+        await pushUnderIds(text, ids, out, cap);
+      }
     }
   }
 
