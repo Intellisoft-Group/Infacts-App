@@ -85,14 +85,27 @@ export function firstParagraphFromHtml(html: string, language: string): string |
 export type ArticleLead = {
   title: string | null;
   firstParagraph: string | null;
-  /** Longer scrubbed body for place matching (not for Sarvam card rewrite). */
+  /** Longer scrubbed body for place matching. */
   placeText: string | null;
+  /** Multi-paragraph excerpt for Sarvam summarization (cost-capped). */
+  summarizeText: string | null;
 };
 
 const PLACE_TEXT_CAP = 8000;
 
-/** Join early article paragraphs for city/town matching (up to PLACE_TEXT_CAP). */
-export function placeTextFromHtml(html: string, language: string): string | null {
+/** Default Sarvam source size; override with SARVAM_SOURCE_CHAR_CAP (max 8000). */
+export function summarizeTextCap() {
+  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || 5000);
+  if (!Number.isFinite(raw) || raw <= 0) return 5000;
+  return Math.min(8000, Math.floor(raw));
+}
+
+/** Join early article paragraphs (up to [cap] chars). */
+export function placeTextFromHtml(
+  html: string,
+  language: string,
+  cap = PLACE_TEXT_CAP,
+): string | null {
   const lang = (language || "en").toLowerCase();
   const paragraphs: string[] = [];
   const pTags = [...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)];
@@ -104,7 +117,7 @@ export function placeTextFromHtml(html: string, language: string): string | null
       if (!hasNativeScript(text, lang) && isMostlyLatin(text)) continue;
     }
     paragraphs.push(text);
-    if (paragraphs.join("\n").length >= PLACE_TEXT_CAP) break;
+    if (paragraphs.join("\n").length >= cap) break;
   }
   if (!paragraphs.length) {
     const cleaned = scrubSourceText(
@@ -114,15 +127,21 @@ export function placeTextFromHtml(html: string, language: string): string | null
         .replace(/<nav[\s\S]*?<\/nav>/gi, " ")
         .replace(/<footer[\s\S]*?<\/footer>/gi, " ")
         .replace(/<header[\s\S]*?<\/header>/gi, " "),
-    ).slice(0, PLACE_TEXT_CAP);
+    ).slice(0, cap);
     return cleaned.length >= 40 ? cleaned : null;
   }
-  return paragraphs.join("\n").slice(0, PLACE_TEXT_CAP);
+  return paragraphs.join("\n").slice(0, cap);
 }
 
-/** Fetch article page → headline (og:title/h1) + first paragraph + place-scan text. */
+/** Fetch article page → headline + first paragraph + place/summarize text. */
 export async function fetchArticleLead(url: string, language: string): Promise<ArticleLead> {
   const lang = (language || "en").toLowerCase();
+  const empty: ArticleLead = {
+    title: null,
+    firstParagraph: null,
+    placeText: null,
+    summarizeText: null,
+  };
   try {
     const res = await safeFetch(url, {
       headers: {
@@ -132,7 +151,7 @@ export async function fetchArticleLead(url: string, language: string): Promise<A
       },
       timeoutMs: 12_000,
     });
-    if (!res.ok) return { title: null, firstParagraph: null, placeText: null };
+    if (!res.ok) return empty;
     const html = (await res.text()).slice(0, 500_000);
 
     const ogTitle =
@@ -144,8 +163,10 @@ export async function fetchArticleLead(url: string, language: string): Promise<A
 
     const firstParagraph = firstParagraphFromHtml(html, lang);
     const placeText = placeTextFromHtml(html, lang) || firstParagraph;
-    return { title, firstParagraph, placeText };
+    const summarizeText =
+      placeTextFromHtml(html, lang, summarizeTextCap()) || placeText || firstParagraph;
+    return { title, firstParagraph, placeText, summarizeText };
   } catch {
-    return { title: null, firstParagraph: null, placeText: null };
+    return empty;
   }
 }

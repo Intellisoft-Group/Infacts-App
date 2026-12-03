@@ -18,8 +18,12 @@ export type PunchySummaryResult =
 
 const SARVAM_CHAT_URL = "https://api.sarvam.ai/v1/chat/completions";
 
-/** Lead of the article is enough for a 60-word card — cuts input tokens. */
-const SOURCE_CHAR_CAP = 2800;
+/** Multi-para article excerpt for summarization (default 5k; env SARVAM_SOURCE_CHAR_CAP). */
+function sourceCharCap() {
+  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || 5000);
+  if (!Number.isFinite(raw) || raw <= 0) return 5000;
+  return Math.min(8000, Math.floor(raw));
+}
 const TITLE_CHAR_CAP = 160;
 /**
  * Visible JSON for Indic cards + places[] needs room; with reasoning ON by default on
@@ -134,7 +138,7 @@ async function summarizeWithSarvam(input: {
 
   const lang = (input.language || "en").toLowerCase();
   const langName = LANG_LABEL[lang] || "English";
-  const source = scrubSourceText(input.body || "").slice(0, SOURCE_CHAR_CAP);
+  const source = scrubSourceText(input.body || "").slice(0, sourceCharCap());
   const title = scrubSourceText(input.title || "").slice(0, TITLE_CHAR_CAP);
   if (!source && !title) return { error: "empty source text" };
 
@@ -144,14 +148,17 @@ async function summarizeWithSarvam(input: {
     `Infacts short-news editor. Reply ONLY valid JSON: ` +
     `{"headline":"...","body":"...","places":["..."],"primaryPlace":"...","national":false}. ` +
     `Language: ${langName} only. ` +
-    `headline: 6-12 whitespace words, punchy, no outlet name. ` +
-    `body: one paragraph; headline+body together must be about ${maxTotal} whitespace words (never over ${maxTotal} combined; spaces do not count as words). ` +
-    `who/what/where + why it matters; plain sentences; facts only; keep names/places/numbers; no "read more". ` +
+    `Input may be a long article excerpt — read it fully, then write a short card. ` +
+    `headline: 6-10 whitespace words, punchy, no outlet name. ` +
+    `body: one paragraph; headline+body together must use most of the ${maxTotal}-word budget ` +
+    `(never over ${maxTotal} combined; spaces do not count as words). ` +
+    `Cover who/what/where and why it matters; do not omit the main outcome. ` +
+    `Plain sentences; facts only; keep names/places/numbers; no "read more". ` +
     `places: 0-3 place names from the source (city/town/village/mandal/district/state as written). ` +
     `primaryPlace: the most specific place the story is about, or null. ` +
     `national: true only for India-wide / no local place; otherwise false.`;
 
-  const user = `Title: ${title || "(none)"}\n\n${source || title}`;
+  const user = `Title: ${title || "(none)"}\n\nArticle (excerpt):\n${source || title}`;
 
   const callOnce = async (): Promise<SarvamCardResult | { error: string; empty?: boolean }> => {
     try {

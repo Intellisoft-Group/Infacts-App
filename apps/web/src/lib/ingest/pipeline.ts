@@ -195,19 +195,23 @@ export async function processIngestItem(id: string) {
 
   const language = normalizeLang(item.language || item.sourceFeed.language);
 
-  // Always use article page: RSS title + first paragraph (not meta description).
+  // Article page: multi-para excerpt for Sarvam; placeText for geo; RSS as fallback.
   let rawTitle = item.rawTitle;
   let rawBody = item.rawBody ?? "";
   let placeBody = rawBody;
   const articleUrl = item.sourceUrl || item.canonicalUrl;
   const lead = await fetchArticleLead(articleUrl, language);
-  if (lead.firstParagraph) {
-    rawBody = lead.firstParagraph;
+  const summarizeSource =
+    lead.summarizeText || lead.placeText || lead.firstParagraph || null;
+  if (summarizeSource) {
+    rawBody = summarizeSource;
   }
   if (lead.placeText) {
     placeBody = lead.placeText;
   } else if (lead.firstParagraph) {
     placeBody = lead.firstParagraph;
+  } else if (summarizeSource) {
+    placeBody = summarizeSource;
   }
   if (lead.title) {
     // Prefer page title when it matches feed language (or English feed)

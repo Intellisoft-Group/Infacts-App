@@ -424,12 +424,12 @@ export async function broadcast(opts: {
     take: opts.limit ?? 5000,
   });
   if (users.length > 0) {
-    await prisma.notification.createMany({
-      data: users.map((u) => ({
-        userId: u.id,
-        kind: opts.kind,
-        title: opts.title,
-        body: opts.body,
+  await prisma.notification.createMany({
+    data: users.map((u) => ({
+      userId: u.id,
+      kind: opts.kind,
+      title: opts.title,
+      body: opts.body,
         ...(notifData !== undefined ? { data: notifData } : {}),
       })),
     });
@@ -706,13 +706,19 @@ async function sendStoryPushNow(opts: {
     take: limit,
     select: {
       token: true,
+      activeOnFeedAt: true,
       user: { select: { id: true, language: true, guest: true } },
     },
   });
 
+  // Skip devices actively reading Feed (chip covers new posts; ~90s heartbeat window).
+  const feedActiveCutoff = Date.now() - 90_000;
+
   // Group tokens by each user's chosen language — never send other langs to them.
   const byLang = new Map<string, { tokens: string[]; userIds: string[] }>();
   for (const row of tokenRows) {
+    const activeAt = row.activeOnFeedAt?.getTime() ?? 0;
+    if (activeAt >= feedActiveCutoff) continue;
     const lang = normalizeLang(row.user?.language);
     if (opts.onlyLang && lang !== opts.onlyLang) continue;
     let bucket = byLang.get(lang);

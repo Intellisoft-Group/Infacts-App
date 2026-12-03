@@ -73,7 +73,7 @@ export default function StoryCard({ item }: { item: StoryCardItem }) {
   const readHref = (item.readHref || "").trim();
   const showRead = Boolean(readHref || item.cta);
   const dateLabel = item.dateLabel || "";
-  const title = softBreakLongTokens(item.title);
+  const title = softBreakLongTokens(item.title, 8, 5);
   const body = softBreakLongTokens(fitCardBodyDisplay(item.title, item.body));
 
   return (
@@ -118,10 +118,6 @@ export default function StoryCard({ item }: { item: StoryCardItem }) {
                   <span>{item.cta ?? "Read full story"}</span>
                 </span>
               )
-            ) : item.time ? (
-              <span className="scard-date" style={{ fontWeight: 500 }}>
-                {item.time}
-              </span>
             ) : (
               <span />
             )}

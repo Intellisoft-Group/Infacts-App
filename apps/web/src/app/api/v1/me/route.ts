@@ -45,10 +45,27 @@ export const PATCH = wrap(async (req) => {
   if (Array.isArray(b.topics)) data.topics = b.topics.filter((t: unknown) => typeof t === "string").slice(0, 30);
 
   if (typeof b.fcmToken === "string" && b.fcmToken) {
+    const onFeed =
+      typeof b.onFeed === "boolean"
+        ? b.onFeed
+        : typeof b.activeOnFeed === "boolean"
+          ? b.activeOnFeed
+          : undefined;
+    const feedStamp =
+      onFeed === true ? new Date() : onFeed === false ? null : undefined;
     await prisma.fcmToken.upsert({
       where: { token: b.fcmToken },
-      update: { userId: u.id, platform: str(b.platform, 20) ?? "android" },
-      create: { token: b.fcmToken, userId: u.id, platform: str(b.platform, 20) ?? "android" },
+      update: {
+        userId: u.id,
+        platform: str(b.platform, 20) ?? "android",
+        ...(feedStamp !== undefined ? { activeOnFeedAt: feedStamp } : {}),
+      },
+      create: {
+        token: b.fcmToken,
+        userId: u.id,
+        platform: str(b.platform, 20) ?? "android",
+        activeOnFeedAt: feedStamp === undefined ? null : feedStamp,
+      },
     });
   }
 

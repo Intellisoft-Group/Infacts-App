@@ -260,12 +260,14 @@ model AdminSession {
 }
 
 model FcmToken {
-  id        String   @id @default(cuid())
-  token     String   @unique
-  platform  String
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  id             String    @id @default(cuid())
+  token          String    @unique
+  platform       String
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt      DateTime  @default(now())
+  /** Last time this device reported being on the Feed tab (foreground). */
+  activeOnFeedAt DateTime?
 }
 
 model Category {
