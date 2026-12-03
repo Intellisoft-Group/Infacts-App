@@ -2093,8 +2093,8 @@ table.tbl {
 .scard h2 {
   margin: 0;
   font-family: var(--font-space), var(--font-inter), "Noto Sans Telugu", "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Kannada", sans-serif;
-  font-size: 20px;
-  line-height: 26px;
+  font-size: 18px;
+  line-height: 24px;
   font-weight: 700;
   letter-spacing: -0.01em;
   /* Match app: max 2 lines so body stays readable (esp. Indic) */
@@ -2106,7 +2106,7 @@ table.tbl {
   overflow-wrap: anywhere;
   word-break: normal;
   flex: 0 0 auto;
-  max-height: 52px; /* 2 × 26px */
+  max-height: 48px; /* 2 × 24px */
 }
 .scard p {
   margin: 0;

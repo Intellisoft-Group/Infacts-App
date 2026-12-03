@@ -162,7 +162,7 @@ export function fitCardEdition(
   }
 
   // Headline soft grapheme cap (~2 lines); leave room for body.
-  const maxHeadGraphemes = Math.min(120, Math.max(40, Math.floor(maxGraphemes * 0.3)));
+  const maxHeadGraphemes = Math.min(140, Math.max(40, Math.floor(maxGraphemes * 0.35)));
   h = trimHeadlineByGraphemes(h, maxHeadGraphemes);
 
   b = trimBodyByGraphemes(h, b, maxGraphemes);
