@@ -711,14 +711,19 @@ async function sendStoryPushNow(opts: {
     },
   });
 
-  // Skip devices actively reading Feed (chip covers new posts; ~90s heartbeat window).
-  const feedActiveCutoff = Date.now() - 90_000;
+  // Skip devices actively reading Feed (chip covers new posts).
+  // 40s sits just above the Reader's 25s heartbeat so force-kill stale stamps expire fast.
+  const feedActiveCutoff = Date.now() - 40_000;
+  let feedSkipped = 0;
 
   // Group tokens by each user's chosen language — never send other langs to them.
   const byLang = new Map<string, { tokens: string[]; userIds: string[] }>();
   for (const row of tokenRows) {
     const activeAt = row.activeOnFeedAt?.getTime() ?? 0;
-    if (activeAt >= feedActiveCutoff) continue;
+    if (activeAt >= feedActiveCutoff) {
+      feedSkipped += 1;
+      continue;
+    }
     const lang = normalizeLang(row.user?.language);
     if (opts.onlyLang && lang !== opts.onlyLang) continue;
     let bucket = byLang.get(lang);
@@ -729,6 +734,9 @@ async function sendStoryPushNow(opts: {
     if (row.token) bucket.tokens.push(row.token);
     // Inbox rows for everyone who gets this push (including guests).
     if (row.user?.id) bucket.userIds.push(row.user.id);
+  }
+  if (feedSkipped > 0) {
+    console.info(`[fcm] feedSkipped=${feedSkipped} story=${opts.storyId}`);
   }
 
   let attempted = 0;
