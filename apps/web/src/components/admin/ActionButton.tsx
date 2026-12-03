@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { call, useToast } from "./client";
+import { call, usePrompt, useToast } from "./client";
 
 export default function ActionButton({
   label,
@@ -26,6 +26,7 @@ export default function ActionButton({
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const { notify, toastNode } = useToast();
+  const { ask, promptNode } = usePrompt();
   return (
     <>
       <button
@@ -35,7 +36,14 @@ export default function ActionButton({
           if (confirm && !window.confirm(confirm)) return;
           let extra: Record<string, unknown> = {};
           if (promptReason) {
-            const r = window.prompt(promptReason);
+            const r = await ask({
+              title: label,
+              message: promptReason,
+              placeholder: "Add a short note for the record…",
+              multiline: true,
+              tone: tone === "danger" ? "danger" : "primary",
+              confirmLabel: label,
+            });
             if (!r) return;
             extra = { reason: r };
           }
@@ -53,6 +61,7 @@ export default function ActionButton({
       >
         {busy ? "…" : label}
       </button>
+      {promptNode}
       {toastNode}
     </>
   );

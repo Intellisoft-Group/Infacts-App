@@ -1695,6 +1695,46 @@ table.tbl {
   font-size: 18px;
   margin-bottom: 16px;
 }
+.modal.prompt {
+  max-width: 420px;
+  padding: 22px 22px 18px;
+}
+.modal.prompt h2 {
+  margin-bottom: 6px;
+  font-family: var(--font-space), var(--font-inter), system-ui, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.prompt-message {
+  margin: 0 0 16px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--grey-600);
+  font-weight: 500;
+}
+.prompt-field {
+  display: block;
+  margin-bottom: 18px;
+}
+.prompt-field .label {
+  margin-bottom: 8px;
+}
+.prompt-field .textarea {
+  min-height: 88px;
+}
+.prompt-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--grey-500);
+  font-weight: 500;
+}
+.prompt-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
 .toast {
   position: fixed;
   right: 20px;

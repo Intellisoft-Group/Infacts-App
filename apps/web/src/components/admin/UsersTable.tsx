@@ -120,6 +120,7 @@ export default function UsersTable({
           <thead>
             <tr>
               <th>User</th>
+              <th>Gender</th>
               <th>Kind</th>
               <th>Phone</th>
               <th>Last login</th>
@@ -138,6 +139,17 @@ export default function UsersTable({
                 <td>
                   <div className="cell-title">{u.name ?? (u.guest ? "Guest" : "—")}</div>
                   <div className="cell-sub">{u.id}</div>
+                </td>
+                <td className="small muted">
+                  {u.gender === "MALE"
+                    ? "Male"
+                    : u.gender === "FEMALE"
+                      ? "Female"
+                      : u.gender === "OTHER"
+                        ? "Other"
+                        : u.gender === "PREFER_NOT_TO_SAY"
+                          ? "Prefer not to say"
+                          : "—"}
                 </td>
                 <td>
                   <Badge tone={u.kind === "STAFF" ? "info" : u.kind === "CONTRIBUTOR" ? "brand" : ""}>{u.kind}</Badge>

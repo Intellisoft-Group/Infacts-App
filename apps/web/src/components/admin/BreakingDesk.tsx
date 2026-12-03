@@ -22,7 +22,7 @@ export type BreakingItem = {
 };
 export type BreakingKpis = { pinnedNow: number; pinnedToday: number; pushToday: number; waiting: number };
 
-const LANG: Record<string, string> = { te: "Telugu", en: "English", hi: "Hindi", ta: "Tamil", kn: "Kannada" };
+const LANG: Record<string, string> = { te: "Telugu", en: "English", hi: "Hindi" };
 const hm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Kolkata" }) : "—");
 
 export default function BreakingDesk({

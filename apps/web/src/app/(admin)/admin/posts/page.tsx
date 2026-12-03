@@ -152,9 +152,8 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           </label>
           <select className="select" name="lang" aria-label="Language" defaultValue={sp.lang ?? ""}>
             <option value="">All languages</option>
-            <option value="te">Telugu</option>
-            <option value="ta">Tamil</option>
             <option value="en">English</option>
+            <option value="te">Telugu</option>
             <option value="hi">Hindi</option>
           </select>
           <select className="select" name="category" aria-label="Category" defaultValue={sp.category ?? ""}>

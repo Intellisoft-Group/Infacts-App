@@ -5,8 +5,6 @@ type NameRow = {
   name: string;
   nameTe: string | null;
   nameHi: string | null;
-  nameTa: string | null;
-  nameKn: string | null;
   level: string;
   id: string;
   parentId: string | null;
@@ -17,14 +15,12 @@ const nameSelect = {
   name: true,
   nameTe: true,
   nameHi: true,
-  nameTa: true,
-  nameKn: true,
   level: true,
   parentId: true,
 } as const;
 
 function aliases(row: NameRow) {
-  return [row.name, row.nameTe, row.nameHi, row.nameTa, row.nameKn].filter(Boolean) as string[];
+  return [row.name, row.nameTe, row.nameHi].filter(Boolean) as string[];
 }
 
 function isLatinAlias(alias: string) {

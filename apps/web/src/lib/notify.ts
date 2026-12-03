@@ -5,6 +5,7 @@ import type { NotificationKind, Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { isBrandCoverUrl } from "./ingest/images";
 import { publicMediaUrl } from "./media-url";
+import { descendantIds, resolveNewsPlaceId } from "./locations";
 
 type PushPayload = {
   title: string;
@@ -53,6 +54,7 @@ type DigestPending = {
   editions: StoryEditionLite[];
   imageUrl?: string | null;
   kind: NotificationKind;
+  categorySlug?: string | null;
 };
 
 type DigestBucket = {
@@ -356,12 +358,13 @@ async function sendFcmLegacy(
       }
       success += json.success ?? 0;
       (json.results ?? []).forEach((r, idx) => {
-        if (
-          r.error === "NotRegistered" ||
-          r.error === "InvalidRegistration" ||
-          r.error === "MismatchSenderId"
-        ) {
+        // Do not prune on MismatchSenderId — project/sender mismatch, not a dead token.
+        if (r.error === "NotRegistered" || r.error === "InvalidRegistration") {
           invalid.push(batch[idx]);
+        } else if (r.error === "MismatchSenderId") {
+          console.warn(
+            "[fcm] legacy MismatchSenderId — Admin SDK project must match app (not pruning)",
+          );
         }
       });
     } catch (e) {
@@ -400,6 +403,43 @@ function asStringData(data?: Prisma.InputJsonValue): Record<string, string> | un
   return Object.keys(out).length ? out : undefined;
 }
 
+/** Desk audience: `all` or `loc:<locationId>` (place + descendants). */
+export function parsePushAudience(
+  audience: string | null | undefined,
+): { kind: "all" } | { kind: "loc"; locationId: string } {
+  const raw = (audience || "all").trim();
+  if (!raw || raw === "all") return { kind: "all" };
+  if (raw.startsWith("loc:")) {
+    const id = raw.slice(4).trim();
+    if (id) return { kind: "loc", locationId: id };
+  }
+  return { kind: "all" };
+}
+
+/** User.locationId values that should receive a place-scoped Desk push. */
+export async function locationIdsForPushAudience(
+  audience: string | null | undefined,
+): Promise<string[] | null> {
+  const parsed = parsePushAudience(audience);
+  if (parsed.kind !== "loc") return null;
+  const placeId = await resolveNewsPlaceId(parsed.locationId);
+  if (!placeId) return [];
+  const desc = await descendantIds(placeId);
+  return [...new Set([placeId, ...desc])];
+}
+
+export async function countPushAudience(audience: string | null | undefined): Promise<number> {
+  const locationIds = await locationIdsForPushAudience(audience);
+  if (locationIds && locationIds.length === 0) return 0;
+  return prisma.user.count({
+    where: {
+      guest: false,
+      kind: "READER",
+      ...(locationIds ? { locationId: { in: locationIds } } : {}),
+    },
+  });
+}
+
 /** In-app notification fan-out + FCM push to registered device tokens. */
 export async function broadcast(opts: {
   kind: NotificationKind;
@@ -408,6 +448,8 @@ export async function broadcast(opts: {
   data?: Prisma.InputJsonValue;
   imageUrl?: string | null;
   limit?: number;
+  /** `all` or `loc:<locationId>` — filters both inbox rows and FCM tokens. */
+  audience?: string | null;
 }): Promise<{ users: number; attempted: number; success: number; skipped: boolean; pruned: number }> {
   const strData = asStringData(opts.data) || {};
   const imageUrl = absolutePushImage(opts.imageUrl, strData.imageUrl, strData.heroUrl);
@@ -418,24 +460,42 @@ export async function broadcast(opts: {
       ? undefined
       : (opts.data as Prisma.InputJsonValue);
 
+  const locationIds = await locationIdsForPushAudience(opts.audience);
+  if (locationIds && locationIds.length === 0) {
+    console.warn(`[fcm] broadcast audience=${opts.audience} resolved to zero places`);
+    return { users: 0, attempted: 0, success: 0, skipped: !fcmConfigured(), pruned: 0 };
+  }
+  const userWhere: Prisma.UserWhereInput = {
+    guest: false,
+    kind: "READER",
+    ...(locationIds ? { locationId: { in: locationIds } } : {}),
+  };
+
   const users = await prisma.user.findMany({
-    where: { guest: false },
+    where: userWhere,
     select: { id: true },
     take: opts.limit ?? 5000,
   });
   if (users.length > 0) {
-  await prisma.notification.createMany({
-    data: users.map((u) => ({
-      userId: u.id,
-      kind: opts.kind,
-      title: opts.title,
-      body: opts.body,
+    await prisma.notification.createMany({
+      data: users.map((u) => ({
+        userId: u.id,
+        kind: opts.kind,
+        title: opts.title,
+        body: opts.body,
         ...(notifData !== undefined ? { data: notifData } : {}),
       })),
     });
   }
 
   const tokenRows = await prisma.fcmToken.findMany({
+    where: {
+      user: {
+        guest: false,
+        kind: "READER",
+        ...(locationIds ? { locationId: { in: locationIds } } : {}),
+      },
+    },
     orderBy: { createdAt: "desc" },
     take: opts.limit ?? 10000,
     select: { token: true },
@@ -453,7 +513,7 @@ export async function broadcast(opts: {
     console.warn("[fcm] no service account / FCM_SERVER_KEY — in-app only");
   } else {
     console.info(
-      `[fcm] broadcast attempted=${fcm.attempted} success=${fcm.success} pruned=${fcm.pruned}`,
+      `[fcm] broadcast audience=${opts.audience || "all"} attempted=${fcm.attempted} success=${fcm.success} pruned=${fcm.pruned}`,
     );
   }
 
@@ -466,11 +526,118 @@ export async function broadcast(opts: {
   };
 }
 
+type PushCampaignRow = {
+  id: string;
+  title: string;
+  body: string;
+  storyId: string | null;
+  audience: string;
+  status: string;
+};
+
+/** Send one Desk campaign (manual Send now or scheduled cron). Marks row sent on success. */
+export async function sendPushCampaign(row: PushCampaignRow): Promise<{
+  attempted: number;
+  success: number;
+  skipped: boolean;
+}> {
+  let imageUrl: string | null = null;
+  if (row.storyId) {
+    const story = await prisma.story.findUnique({
+      where: { id: row.storyId },
+      select: { heroUrl: true },
+    });
+    imageUrl = publicMediaUrl(story?.heroUrl) || null;
+  }
+  const n = await broadcast({
+    kind: row.storyId ? "STORY" : "SYSTEM",
+    title: row.title,
+    body: row.body,
+    imageUrl,
+    audience: row.audience,
+    data: row.storyId
+      ? { storyId: row.storyId, ...(imageUrl ? { imageUrl } : {}) }
+      : undefined,
+  });
+  if (n.skipped) {
+    throw new Error("FCM not configured — put secrets/firebase-adminsdk.json on the server");
+  }
+  // In-app fan-out may succeed with zero FCM tokens (fresh install / no devices yet).
+  if (n.success < 1 && n.users < 1) {
+    throw new Error(
+      `Push failed (attempted=${n.attempted}, success=0, readers=0). Check audience and FcmToken rows.`,
+    );
+  }
+  await prisma.pushCampaign.update({
+    where: { id: row.id },
+    data: { status: "sent", sentAt: new Date() },
+  });
+  return { attempted: n.attempted, success: n.success, skipped: n.skipped };
+}
+
+/**
+ * Cron: send Desk campaigns with scheduledAt <= now.
+ * Status `scheduled` (preferred) or legacy `draft` with a due scheduledAt.
+ */
+export async function publishDuePushCampaigns(limit = 20): Promise<number> {
+  const now = new Date();
+  const due = await prisma.pushCampaign.findMany({
+    where: {
+      status: { in: ["scheduled", "draft"] },
+      scheduledAt: { lte: now },
+      sentAt: null,
+      // Ignore empty drafts that somehow got a past date without intent — require title/body.
+      title: { not: "" },
+      body: { not: "" },
+    },
+    orderBy: { scheduledAt: "asc" },
+    take: Math.max(1, Math.min(50, limit)),
+    select: {
+      id: true,
+      title: true,
+      body: true,
+      storyId: true,
+      audience: true,
+      status: true,
+    },
+  });
+  let sent = 0;
+  for (const row of due) {
+    // Skip undated drafts (scheduledAt filter already requires due date).
+    const claimed = await prisma.pushCampaign.updateMany({
+      where: {
+        id: row.id,
+        status: { in: ["scheduled", "draft"] },
+        sentAt: null,
+      },
+      data: { status: "sending" },
+    });
+    if (claimed.count !== 1) continue;
+    try {
+      await sendPushCampaign(row);
+      sent += 1;
+    } catch (e) {
+      console.error("[fcm] scheduled push failed", row.id, e);
+      await prisma.pushCampaign
+        .update({
+          where: { id: row.id },
+          // Restore prior status so drafts don't re-enter cron as scheduled forever.
+          data: { status: row.status === "draft" ? "draft" : "scheduled" },
+        })
+        .catch(() => {});
+    }
+  }
+  if (sent > 0) {
+    console.info(`[fcm] publishDuePushCampaigns sent=${sent}`);
+  }
+  return sent;
+}
+
 type StoryEditionLite = { language: string; headline: string; body?: string | null };
 
 function normalizeLang(code: string | null | undefined): string {
   const c = (code || "en").trim().toLowerCase();
-  if (c === "te" || c === "hi" || c === "ta" || c === "kn" || c === "en") return c;
+  if (c === "te" || c === "hi" || c === "en") return c;
   return "en";
 }
 
@@ -517,6 +684,35 @@ function markTokensPushed(tokens: string[], now: number) {
  * Users only receive the push for their chosen language (no cross-lang fallback).
  * BREAKING / immediate: send now. Otherwise NEWS digests (3+ in 5m) + throttle (1/2m).
  */
+/** Map story category slug → Reader notification topic id (User.topics). */
+export function topicForCategorySlug(slug: string | null | undefined): string | null {
+  const s = (slug || "").trim().toLowerCase();
+  if (!s) return null;
+  if (s === "politics" || s === "sports" || s === "business" || s === "entertainment") return s;
+  if (s === "cinema") return "entertainment";
+  return null;
+}
+
+/** Empty topics = all enabled (matches Reader prefs default). */
+export function userAllowsTopic(topics: string[] | undefined | null, topic: string | null): boolean {
+  if (!topic) return true;
+  if (!topics || topics.length === 0) return true;
+  const set = new Set(topics.map((t) => t.trim().toLowerCase()).filter(Boolean));
+  return set.has(topic.toLowerCase());
+}
+
+/** True if user allows any listed topic (or has empty prefs = all on). */
+export function userAllowsAnyTopic(
+  topics: string[] | undefined | null,
+  required: Array<string | null | undefined>,
+): boolean {
+  const wanted = required.map((t) => (t || "").trim().toLowerCase()).filter(Boolean);
+  if (wanted.length === 0) return true;
+  if (!topics || topics.length === 0) return true;
+  const set = new Set(topics.map((t) => t.trim().toLowerCase()).filter(Boolean));
+  return wanted.some((t) => set.has(t));
+}
+
 export async function broadcastStoryPush(opts: {
   storyId: string;
   editions: StoryEditionLite[];
@@ -527,17 +723,20 @@ export async function broadcastStoryPush(opts: {
   data?: Prisma.InputJsonValue;
   imageUrl?: string | null;
   limit?: number;
+  /** Story category slug for topic prefs (digests only). */
+  categorySlug?: string | null;
 }): Promise<{ languages: string[]; attempted: number; success: number; skipped: boolean }> {
   const breaking = !!opts.breaking;
   const imageUrl = absolutePushImage(opts.imageUrl);
 
   if (breaking || opts.immediate) {
-    // Immediate drip / desk publish: do not throttle — rate is PUBLISH_DUE_LIMIT / minute.
+    // Immediate drip / desk publish: everyone with a token (prefs don't mute headline push).
     const result = await sendStoryPushNow({
       ...opts,
       imageUrl,
       breaking,
       applyThrottle: false,
+      respectTopics: false,
     });
     return { ...result, skipped: !fcmConfigured() };
   }
@@ -569,6 +768,7 @@ export async function broadcastStoryPush(opts: {
       editions: opts.editions,
       imageUrl,
       kind: opts.kind,
+      categorySlug: opts.categorySlug ?? null,
     });
 
     if (bucket.stories.length >= DIGEST_MIN_COUNT && !bucket.flushed) {
@@ -630,6 +830,10 @@ async function flushDigestLang(lang: string) {
         ...(last.imageUrl ? { imageUrl: String(last.imageUrl) } : {}),
       };
       console.info(`[fcm] digest lang=${lang} count=${n}`);
+      const digestTopics = [
+        "weekly_digest",
+        ...stories.map((s) => topicForCategorySlug(s.categorySlug)),
+      ];
       await sendStoryPushNow({
         storyId: last.storyId,
         editions: [{ language: lang, headline: title }],
@@ -641,11 +845,14 @@ async function flushDigestLang(lang: string) {
         forceTitleByLang: { [lang]: title },
         // Only users who chose this language — never fan out to other prefs.
         onlyLang: lang,
+        // Multi-story: weekly_digest or any story category the user opted into.
+        respectTopics: true,
+        requiredTopics: digestTopics,
       });
       return;
     }
 
-    // 1–2 stories in window: send individually (throttled).
+    // 1–2 stories in window: send individually (throttled), honor category topics.
     for (const s of stories) {
       await sendStoryPushNow({
         storyId: s.storyId,
@@ -659,6 +866,8 @@ async function flushDigestLang(lang: string) {
         imageUrl: s.imageUrl,
         applyThrottle: true,
         onlyLang: lang,
+        respectTopics: true,
+        requiredTopic: topicForCategorySlug(s.categorySlug),
       });
     }
   } catch (e) {
@@ -691,6 +900,11 @@ async function sendStoryPushNow(opts: {
   applyThrottle?: boolean;
   forceTitleByLang?: Record<string, string>;
   onlyLang?: string;
+  /** When true, honor User.topics for digests (immediate headline push ignores topics). */
+  respectTopics?: boolean;
+  requiredTopic?: string | null;
+  /** If set, user must allow at least one of these topics (overrides single requiredTopic). */
+  requiredTopics?: Array<string | null | undefined>;
 }): Promise<{ languages: string[]; attempted: number; success: number }> {
   const breaking = !!opts.breaking;
   const data = asStringData(opts.data) || {};
@@ -707,7 +921,7 @@ async function sendStoryPushNow(opts: {
     select: {
       token: true,
       activeOnFeedAt: true,
-      user: { select: { id: true, language: true, guest: true } },
+      user: { select: { id: true, language: true, guest: true, topics: true } },
     },
   });
 
@@ -715,6 +929,10 @@ async function sendStoryPushNow(opts: {
   // 40s sits just above the Reader's 25s heartbeat so force-kill stale stamps expire fast.
   const feedActiveCutoff = Date.now() - 40_000;
   let feedSkipped = 0;
+  let topicSkipped = 0;
+  const topicGate = opts.requiredTopics?.length
+    ? opts.requiredTopics
+    : [opts.requiredTopic ?? null];
 
   // Group tokens by each user's chosen language — never send other langs to them.
   const byLang = new Map<string, { tokens: string[]; userIds: string[] }>();
@@ -722,6 +940,10 @@ async function sendStoryPushNow(opts: {
     const activeAt = row.activeOnFeedAt?.getTime() ?? 0;
     if (activeAt >= feedActiveCutoff) {
       feedSkipped += 1;
+      continue;
+    }
+    if (opts.respectTopics && !userAllowsAnyTopic(row.user?.topics, topicGate)) {
+      topicSkipped += 1;
       continue;
     }
     const lang = normalizeLang(row.user?.language);
@@ -737,6 +959,11 @@ async function sendStoryPushNow(opts: {
   }
   if (feedSkipped > 0) {
     console.info(`[fcm] feedSkipped=${feedSkipped} story=${opts.storyId}`);
+  }
+  if (topicSkipped > 0) {
+    console.info(
+      `[fcm] topicSkipped=${topicSkipped} topic=${opts.requiredTopic || "-"} story=${opts.storyId}`,
+    );
   }
 
   let attempted = 0;
@@ -755,19 +982,6 @@ async function sendStoryPushNow(opts: {
       ...(data.digest ? { digest: data.digest, count: data.count } : {}),
     };
 
-    const uniqueUsers = [...new Set(bucket.userIds)];
-    if (uniqueUsers.length) {
-      await prisma.notification.createMany({
-        data: uniqueUsers.map((userId) => ({
-          userId,
-          kind: opts.kind,
-          title: title.slice(0, 200),
-          body: null,
-          data: notifData,
-        })),
-      });
-    }
-
     let uniqueTokens = [...new Set(bucket.tokens.filter(Boolean))];
     if (opts.applyThrottle) {
       const filtered = filterThrottledTokens(uniqueTokens, now);
@@ -777,6 +991,20 @@ async function sendStoryPushNow(opts: {
         );
       }
       uniqueTokens = filtered.send;
+    }
+
+    // Inbox only for users we still intend to notify (after feed-skip + throttle).
+    const uniqueUsers = [...new Set(bucket.userIds)];
+    if (uniqueUsers.length && uniqueTokens.length > 0) {
+      await prisma.notification.createMany({
+        data: uniqueUsers.map((userId) => ({
+          userId,
+          kind: opts.kind,
+          title: title.slice(0, 200),
+          body: null,
+          data: notifData,
+        })),
+      });
     }
 
     if (uniqueTokens.length === 0) {

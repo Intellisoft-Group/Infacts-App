@@ -6,7 +6,7 @@ import { BrandLockup } from "@/components/Logo";
 import { Icon, type IconName } from "@/components/admin/ui";
 import { STAFF_LOGIN_PATH } from "@/lib/staff-paths";
 
-export type SideItem = {
+type SideItem = {
   href: string;
   label: string;
   icon: IconName;
@@ -14,7 +14,7 @@ export type SideItem = {
   badge?: number;
   query?: [string, string];
 };
-export type SideGroup = { title: string; items: SideItem[] };
+type SideGroup = { title: string; items: SideItem[] };
 
 function hrefPath(href: string) {
   return href.split("?")[0];

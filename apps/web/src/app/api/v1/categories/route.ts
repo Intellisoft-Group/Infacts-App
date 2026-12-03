@@ -18,7 +18,6 @@ export const GET = wrap(async () => {
       nameEn: c.nameEn,
       nameTe: c.nameTe,
       nameHi: c.nameHi,
-      nameTa: c.nameTa,
       icon: c.icon,
       sortOrder: c.sortOrder,
     })),

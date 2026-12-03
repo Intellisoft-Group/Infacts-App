@@ -25,6 +25,7 @@ type Feed = {
   reach: string;
   trusted: boolean;
   autoPublish: boolean;
+  attachSourceUrl: boolean;
   active: boolean;
   lastFetchedAt?: string | null;
   lastError?: string | null;
@@ -36,25 +37,21 @@ const LANGS = [
   { value: "en", label: "English" },
   { value: "te", label: "Telugu" },
   { value: "hi", label: "Hindi" },
-  { value: "ta", label: "Tamil" },
-  { value: "kn", label: "Kannada" },
 ];
 
 const LANG_LABEL: Record<string, string> = {
   en: "English",
   te: "Telugu",
   hi: "Hindi",
-  ta: "Tamil",
-  kn: "Kannada",
 };
 
 function langLabel(code: string) {
   return LANG_LABEL[code.toLowerCase()] ?? code.toUpperCase();
 }
 
-/** Group feeds by language (stable order: en, te, hi, ta, then others). */
+/** Group feeds by language (stable order: en, te, hi, then others). */
 function byLanguage(feeds: Feed[]): Array<{ code: string; feeds: Feed[] }> {
-  const order = ["en", "te", "hi", "ta", "kn"];
+  const order = ["en", "te", "hi"];
   const map = new Map<string, Feed[]>();
   for (const f of feeds) {
     const code = (f.language || "en").toLowerCase();
@@ -96,7 +93,6 @@ const feedFields = (publisherId?: string): Fld[] => [
       { value: "en", label: "English (en)" },
       { value: "te", label: "Telugu (te)" },
       { value: "hi", label: "Hindi (hi)" },
-      { value: "ta", label: "Tamil (ta)" },
     ],
   },
   {
@@ -128,8 +124,9 @@ const feedFields = (publisherId?: string): Fld[] => [
     ],
   },
   { key: "active", label: "Active", type: "checkbox", default: true },
-  { key: "trusted", label: "Trusted source", type: "checkbox", default: false },
-  { key: "autoPublish", label: "Allow auto-publish", type: "checkbox", default: false },
+  { key: "trusted", label: "Trusted source", type: "checkbox", default: true },
+  { key: "autoPublish", label: "Allow auto-publish", type: "checkbox", default: true },
+  { key: "attachSourceUrl", label: "Show Read full story (article link)", type: "checkbox", default: false },
   { key: "searchImageFallback", label: "Use Infacts logo cover when no photo", type: "checkbox", default: true },
   { key: "pollMinutes", label: "Poll interval (minutes)", type: "number", default: 15 },
 ];
@@ -247,6 +244,7 @@ export default function FeedPublisherTree({ canEdit }: { canEdit: boolean }) {
             <Badge>{f.reach}</Badge>
             {f.trusted && <Badge tone="success">Trusted</Badge>}
             {f.autoPublish && <Badge tone="info">Auto</Badge>}
+            {f.attachSourceUrl && <Badge tone="info">Read link</Badge>}
             {!f.active && <Badge tone="warning">Off · exclusive</Badge>}
           </div>
         </td>

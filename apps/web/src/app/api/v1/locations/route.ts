@@ -7,9 +7,9 @@ import { normalizeLocationLevel } from "@/lib/location-labels";
 
 export const dynamic = "force-dynamic";
 
-type Crumb = { id: string; name: string; nameTe: string | null; nameHi: string | null; nameTa: string | null; level: string };
+type Crumb = { id: string; name: string; nameTe: string | null; nameHi: string | null; level: string };
 
-const crumbSelect = { id: true, name: true, nameTe: true, nameHi: true, nameTa: true, level: true } as const;
+const crumbSelect = { id: true, name: true, nameTe: true, nameHi: true, level: true } as const;
 
 const LEVELS = new Set<string>(Object.values(LocationLevel));
 
@@ -18,7 +18,6 @@ function mapItem(l: {
   name: string;
   nameTe: string | null;
   nameHi: string | null;
-  nameTa: string | null;
   level: string;
   parentId: string | null;
   postalCode?: string | null;
@@ -51,7 +50,6 @@ function mapItem(l: {
     name: l.name,
     nameTe: l.nameTe,
     nameHi: l.nameHi,
-    nameTa: l.nameTa,
     level,
     parentId: l.parentId,
     postalCode: l.postalCode ?? null,
@@ -101,7 +99,6 @@ export const GET = wrap(async (req) => {
           name: true,
           nameTe: true,
           nameHi: true,
-          nameTa: true,
           level: true,
           parentId: true,
           postalCode: true,
@@ -149,7 +146,7 @@ export const GET = wrap(async (req) => {
     return json({ items: [] });
   }
 
-  // Match English / Telugu / Hindi / Tamil names. Skip PINCODE rows — they duplicate towns.
+  // Match English / Telugu / Hindi names. Skip PINCODE rows — they duplicate towns.
   const where: Prisma.LocationWhereInput = {
     AND: [
       level ? { level } : { level: { not: "PINCODE" } },
@@ -159,7 +156,6 @@ export const GET = wrap(async (req) => {
           { name: { contains: q, mode: "insensitive" } },
           { nameTe: { contains: q, mode: "insensitive" } },
           { nameHi: { contains: q, mode: "insensitive" } },
-          { nameTa: { contains: q, mode: "insensitive" } },
         ],
       },
     ],
@@ -188,7 +184,7 @@ export const GET = wrap(async (req) => {
 
   const scored = rows
     .map((l) => {
-      const names = [l.name, l.nameTe, l.nameHi, l.nameTa]
+      const names = [l.name, l.nameTe, l.nameHi]
         .filter((n): n is string => !!n)
         .map((n) => n.toLowerCase());
       const matchQuality = names.some((n) => n.startsWith(qLower))
@@ -220,12 +216,11 @@ export const GET = wrap(async (req) => {
     name: "All India",
     nameTe: null as string | null,
     nameHi: null as string | null,
-    nameTa: null as string | null,
     level: "NATIONAL",
     parentId: null as string | null,
     postalCode: null as string | null,
     newsPlaceId: "",
-    breadcrumb: [] as { id: string; name: string; nameTe: string | null; nameHi: string | null; nameTa: string | null; level: string }[],
+    breadcrumb: [] as { id: string; name: string; nameTe: string | null; nameHi: string | null; level: string }[],
     path: "All India",
   };
 

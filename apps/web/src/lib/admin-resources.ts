@@ -1,8 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { prisma } from "./prisma";
 import { ApiError, type Body } from "./http";
-import { publicMediaUrl } from "./media-url";
-import { broadcast } from "./notify";
 import type { StaffContext } from "./admin-guard";
 import type { AdminArea } from "./tokens";
 
@@ -53,8 +51,6 @@ export const RESOURCES: Record<string, ResDef> = {
       nameEn: { t: "string", req: true, max: 60 },
       nameTe: { t: "string", max: 60 },
       nameHi: { t: "string", max: 60 },
-      nameTa: { t: "string", max: 60 },
-      nameKn: { t: "string", max: 60 },
       icon: { t: "string", max: 30 },
       sortOrder: { t: "int" },
       active: { t: "bool" },
@@ -89,8 +85,6 @@ export const RESOURCES: Record<string, ResDef> = {
       name: { t: "string", req: true, max: 80 },
       nameTe: { t: "string", max: 80 },
       nameHi: { t: "string", max: 80 },
-      nameTa: { t: "string", max: 80 },
-      nameKn: { t: "string", max: 80 },
       level: { t: "enum", values: E.level, req: true },
       parentId: { t: "string" },
     },
@@ -104,7 +98,7 @@ export const RESOURCES: Record<string, ResDef> = {
     create: true,
     remove: true,
     fields: {
-      language: { t: "string", req: true, max: 5 },
+      language: { t: "enum", values: ["en", "te", "hi"], req: true },
       title: { t: "string", req: true, max: 160 },
       audioUrl: { t: "string", req: true, max: 500 },
       durationSec: { t: "int" },
@@ -166,7 +160,7 @@ export const RESOURCES: Record<string, ResDef> = {
       name: { t: "string", req: true, max: 120 },
       feedUrl: { t: "string", req: true, max: 500 },
       siteUrl: { t: "string", max: 500 },
-      language: { t: "string", req: true, max: 8 },
+      language: { t: "enum", values: ["en", "te", "hi"], req: true },
       publisherId: { t: "string" },
       categoryId: { t: "string" },
       locationId: { t: "string" },
@@ -174,6 +168,7 @@ export const RESOURCES: Record<string, ResDef> = {
       active: { t: "bool" },
       trusted: { t: "bool" },
       autoPublish: { t: "bool" },
+      attachSourceUrl: { t: "bool" },
       pollMinutes: { t: "int" },
       searchImageFallback: { t: "bool" },
       lastError: { t: "string", max: 1000 },
@@ -300,46 +295,29 @@ export const RESOURCES: Record<string, ResDef> = {
       title: { t: "string", req: true, max: 120 },
       body: { t: "string", req: true, max: 240 },
       storyId: { t: "string" },
-      audience: { t: "string", max: 60, nn: true },
+      audience: { t: "string", max: 80, nn: true },
+      status: { t: "enum", values: ["draft", "scheduled", "sending", "sent"] },
       scheduledAt: { t: "date", nullable: true },
     },
     onAction: async (action, row) => {
       if (action !== "send") throw new ApiError("Unknown action", 422);
       if (row.status === "sent") throw new ApiError("Already sent", 409);
-      let imageUrl: string | null = null;
-      if (row.storyId) {
-        const story = await prisma.story.findUnique({
-          where: { id: row.storyId },
-          select: { heroUrl: true },
+      if (row.status === "sending") throw new ApiError("Send already in progress", 409);
+      const { sendPushCampaign } = await import("./notify");
+      try {
+        await sendPushCampaign({
+          id: row.id,
+          title: row.title,
+          body: row.body,
+          storyId: row.storyId ?? null,
+          audience: row.audience || "all",
+          status: row.status,
         });
-        imageUrl = publicMediaUrl(story?.heroUrl) || null;
+      } catch (e) {
+        const msg = (e as Error)?.message || "Push failed";
+        if (msg.includes("FCM not configured")) throw new ApiError(msg, 503);
+        throw new ApiError(msg, 502);
       }
-      const n = await broadcast({
-        kind: row.storyId ? "STORY" : "SYSTEM",
-        title: row.title,
-        body: row.body,
-        imageUrl,
-        data: row.storyId
-          ? { storyId: row.storyId, ...(imageUrl ? { imageUrl } : {}) }
-          : undefined,
-      });
-      if (n.skipped) {
-        throw new ApiError(
-          "FCM not configured — put secrets/firebase-adminsdk.json on the server",
-          503,
-        );
-      }
-      if (n.success < 1) {
-        throw new ApiError(
-          `Push failed (attempted=${n.attempted}, success=0). Check FcmToken rows and Firebase project_id.`,
-          502,
-          { attempted: n.attempted, success: n.success },
-        );
-      }
-      await prisma.pushCampaign.update({
-        where: { id: row.id },
-        data: { status: "sent", sentAt: new Date() },
-      });
     },
   },
   reports: {

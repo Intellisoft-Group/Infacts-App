@@ -83,7 +83,7 @@ async function extractOgImage(articleUrl: string) {
       headers: {
         accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
         "user-agent": FETCH_UA,
-        "accept-language": "en,hi,te,ta,kn;q=0.8",
+        "accept-language": "en,hi,te;q=0.8",
       },
       timeoutMs: 12_000,
     });

@@ -10,7 +10,7 @@ type Level = "STATE" | "DISTRICT" | "MANDAL" | "LOCALITY";
 const LEVELS = new Set(["STATE", "DISTRICT", "MANDAL", "LOCALITY"]);
 
 /**
- * POST { csv: string } — rows: level,name,parentName?,nameTe?,nameHi?,nameTa?,lat?,lng?
+ * POST { csv: string } — rows: level,name,parentName?,nameTe?,nameHi??,lat?,lng?
  * parentName matches an existing place of the correct parent level (case-insensitive).
  */
 export const POST = wrap(async (req) => {
@@ -33,7 +33,6 @@ export const POST = wrap(async (req) => {
     parentName?: string;
     nameTe?: string;
     nameHi?: string;
-    nameTa?: string;
     lat?: number;
     lng?: number;
   }[];
@@ -64,7 +63,6 @@ export const POST = wrap(async (req) => {
           name: r.name,
           nameTe: r.nameTe ?? null,
           nameHi: r.nameHi ?? null,
-          nameTa: r.nameTa ?? null,
           level: r.level,
           parentId,
           lat: r.lat ?? null,
@@ -90,16 +88,14 @@ function parseRow(line: string) {
   const parentName = cols[2]?.trim() || undefined;
   const nameTe = cols[3]?.trim() || undefined;
   const nameHi = cols[4]?.trim() || undefined;
-  const nameTa = cols[5]?.trim() || undefined;
-  const lat = cols[6] ? Number(cols[6]) : undefined;
-  const lng = cols[7] ? Number(cols[7]) : undefined;
+  const lat = cols[5] ? Number(cols[5]) : undefined;
+  const lng = cols[6] ? Number(cols[6]) : undefined;
   return {
     level: level as Level,
     name,
     parentName,
     nameTe,
     nameHi,
-    nameTa,
     lat: Number.isFinite(lat) ? lat : undefined,
     lng: Number.isFinite(lng) ? lng : undefined,
   };

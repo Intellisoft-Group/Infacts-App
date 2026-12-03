@@ -10,9 +10,15 @@ import { mediaGeoFromLocation } from "../media-geo";
 import { resolveNewsPlaceId } from "../locations";
 import { reachForLevel } from "./place-resolve";
 import { canonicalUrl, fetchFeedItems, fingerprint } from "./rss";
-import { looksExclusiveItem } from "./summary";
+import {
+  isNearDuplicateHeadline,
+  looksExclusiveItem,
+  looksFabricatedItem,
+} from "./summary";
 import { hasNativeScript, isNativeCard, matchesFeedLanguage } from "./language-match";
 import { fetchArticleLead } from "./article-text";
+import { slimStaleIngestBodies, withIngestSlimmed } from "./slim";
+import { allocateNextAutoSlot } from "./publish-slots";
 
 type FeedRow = {
   id: string;
@@ -24,6 +30,7 @@ type FeedRow = {
   reach: "LOCAL" | "DISTRICT" | "STATE" | "NATIONAL";
   trusted: boolean;
   autoPublish: boolean;
+  attachSourceUrl?: boolean;
   pollMinutes: number;
   searchImageFallback: boolean;
   lastFetchedAt?: Date | null;
@@ -43,7 +50,11 @@ function domainOf(url: string) {
 
 function normalizeLang(code: string | null | undefined) {
   const lang = (code || "en").toLowerCase();
-  return (LANGUAGES as readonly string[]).includes(lang) ? lang : "en";
+  return (LANGUAGES as readonly string[]).includes(lang) ? lang : null;
+}
+
+function isProductLanguage(code: string | null | undefined): code is string {
+  return normalizeLang(code) != null;
 }
 
 function envInt(name: string, fallback: number) {
@@ -51,12 +62,15 @@ function envInt(name: string, fallback: number) {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
 }
 
-/** Steady-state max new IngestItems per feed poll (sitemaps can list 1000+ URLs). */
+/**
+ * Max new IngestItems per feed poll.
+ * Sized so a full ~24h RSS batch can enter (sitemaps still capped to avoid floods).
+ */
 function ingestCreateCap(firstPoll: boolean) {
-  return firstPoll ? envInt("INGEST_FIRST_POLL_CAP", 20) : envInt("INGEST_CREATE_CAP", 40);
+  return firstPoll ? envInt("INGEST_FIRST_POLL_CAP", 30) : envInt("INGEST_CREATE_CAP", 25);
 }
 
-/** Skip feed items older than this many hours when source date is known. */
+/** Skip feed items older than this many hours when source date is known (full day window). */
 function ingestMaxAgeMs() {
   return envInt("INGEST_MAX_AGE_HOURS", 24) * 60 * 60 * 1000;
 }
@@ -67,6 +81,16 @@ function isSitemapLikePayload(payload: Record<string, unknown> | undefined) {
 }
 
 export async function ingestFeed(feed: FeedRow) {
+  // Product languages only (en/te/hi) — skip ta/kn/etc. so Sarvam is not billed.
+  const rawLang = (feed.language || "").toLowerCase();
+  if (!(LANGUAGES as readonly string[]).includes(rawLang)) {
+    console.info(`[ingest] skip unsupported language feed=${feed.name} lang=${feed.language}`);
+    await prisma.sourceFeed.update({
+      where: { id: feed.id },
+      data: { lastFetchedAt: new Date(), lastError: `unsupported_language:${feed.language}` },
+    });
+    return 0;
+  }
   const items = await fetchFeedItems(feed.feedUrl);
   const firstPoll = !feed.lastFetchedAt;
   const createCap = ingestCreateCap(firstPoll);
@@ -78,6 +102,12 @@ export async function ingestFeed(feed: FeedRow) {
     if (created >= createCap) break;
     const url = canonicalUrl(item.url);
     if (!url) continue;
+    const sitemapLike = isSitemapLikePayload(item.payload);
+    // Latest-only: sitemaps without a date are skipped (too easy to pull old URLs).
+    if (sitemapLike && !item.publishedAt) {
+      skippedOld += 1;
+      continue;
+    }
     // Freshness gate: dated items older than max age never enter the queue.
     if (item.publishedAt && now - item.publishedAt.getTime() > maxAgeMs) {
       skippedOld += 1;
@@ -87,9 +117,10 @@ export async function ingestFeed(feed: FeedRow) {
     const title = (item.title || "").trim() || url;
     // Leave columnist / sponsored / exclusive partner copy out of automation.
     if (looksExclusiveItem(title, url)) continue;
-    // Keep te/hi/ta RSS native. Sitemap/JSON rows may use Latin slugs — processIngestItem
+    // Skip obvious AI-slop / fake / astrology filler before we queue it.
+    if (looksFabricatedItem(title, item.body || item.summary, url)) continue;
+    // Keep te/hi RSS native. Sitemap/JSON rows may use Latin slugs — processIngestItem
     // still requires a native card body before publish.
-    const sitemapLike = isSitemapLikePayload(item.payload);
     if (
       !sitemapLike &&
       !matchesFeedLanguage(feed.language, title, item.body || item.summary)
@@ -194,7 +225,34 @@ export async function processIngestItem(id: string) {
     },
   });
 
-  const language = normalizeLang(item.language || item.sourceFeed.language);
+  const rawLang = (item.language || item.sourceFeed.language || "").toLowerCase();
+  if (!isProductLanguage(rawLang)) {
+    await prisma.ingestItem.update({
+      where: { id: item.id },
+      data: withIngestSlimmed({
+        ingestStatus: "SKIPPED",
+        publishStatus: "SKIPPED",
+        processedAt: new Date(),
+        lastError: `unsupported_language:${rawLang || "unknown"}`,
+        attempts: { increment: 1 },
+      }),
+    });
+    return { storyId: item.story?.id ?? null, published: false };
+  }
+  if ((item.attempts ?? 0) >= 3 && item.ingestStatus === "FAILED") {
+    await prisma.ingestItem.update({
+      where: { id: item.id },
+      data: withIngestSlimmed({
+        ingestStatus: "SKIPPED",
+        publishStatus: "SKIPPED",
+        processedAt: new Date(),
+        lastError: `max_attempts:${(item.lastError || "failed").slice(0, 200)}`,
+        attempts: { increment: 1 },
+      }),
+    });
+    return { storyId: item.story?.id ?? null, published: false };
+  }
+  const language = rawLang;
 
   // Article page: multi-para excerpt for Sarvam; placeText for geo; RSS as fallback.
   let rawTitle = item.rawTitle;
@@ -224,26 +282,93 @@ export async function processIngestItem(id: string) {
   if (!matchesFeedLanguage(language, rawTitle, rawBody)) {
     await prisma.ingestItem.update({
       where: { id: item.id },
-      data: {
+      data: withIngestSlimmed({
         ingestStatus: "SKIPPED",
         publishStatus: "SKIPPED",
         processedAt: new Date(),
         lastError: `language_mismatch: feed=${language} no usable first paragraph`,
         attempts: { increment: 1 },
-      },
+      }),
+    });
+    return { storyId: item.story?.id ?? null, published: false };
+  }
+
+  if (looksFabricatedItem(rawTitle, rawBody, articleUrl)) {
+    await prisma.ingestItem.update({
+      where: { id: item.id },
+      data: withIngestSlimmed({
+        ingestStatus: "SKIPPED",
+        publishStatus: "SKIPPED",
+        processedAt: new Date(),
+        lastError: "fabricated_or_ai_junk",
+        attempts: { increment: 1 },
+      }),
+    });
+    return { storyId: item.story?.id ?? null, published: false };
+  }
+
+  // Title-only / thin body — do not spend Sarvam tokens.
+  if ((rawBody || "").replace(/\s+/g, " ").trim().length < 80) {
+    await prisma.ingestItem.update({
+      where: { id: item.id },
+      data: withIngestSlimmed({
+        ingestStatus: "SKIPPED",
+        publishStatus: "SKIPPED",
+        processedAt: new Date(),
+        lastError: "insufficient_article_text",
+        attempts: { increment: 1 },
+      }),
     });
     return { storyId: item.story?.id ?? null, published: false };
   }
 
   // Server Location tree candidates so Sarvam picks primaryPlace from our hierarchy.
+  // Cap 6 for the model prompt (summary-ai also slices); organize re-extracts separately.
   const candidatePlaces = await extractPlaceHints(
     rawTitle,
     (placeBody || rawBody).slice(0, 8000),
-    16,
+    6,
     [],
     item.sourceFeed.locationId,
   );
 
+  // Recent same-language cards (live + drip queue) for cross-feed duplicate detect.
+  const since = new Date(Date.now() - 48 * 60 * 60 * 1000);
+  const recentRows = await prisma.storyEdition.findMany({
+    where: {
+      language,
+      headline: { not: "" },
+      story: {
+        OR: [
+          { status: "PUBLISHED", publishedAt: { gte: since } },
+          { status: "SCHEDULED", scheduledAt: { gte: since } },
+        ],
+      },
+    },
+    orderBy: { story: { publishedAt: "desc" } },
+    take: 24,
+    select: { headline: true },
+  });
+  const recentHeadlines = recentRows.map((r) => r.headline).filter(Boolean);
+
+  // Cheap skip before Sarvam when raw title already matches a live/queued card.
+  if (isNearDuplicateHeadline(rawTitle, recentHeadlines)) {
+    await prisma.ingestItem.update({
+      where: { id: item.id },
+      data: withIngestSlimmed({
+        ingestStatus: "SKIPPED",
+        publishStatus: "SKIPPED",
+        summarizeStatus: "SKIPPED",
+        processedAt: new Date(),
+        lastError: "duplicate_of_recent",
+        attempts: { increment: 1 },
+      }),
+    });
+    console.info(`[ingest] skip duplicate_title item=${item.id} title="${rawTitle.slice(0, 60)}"`);
+    return { storyId: item.story?.id ?? null, published: false };
+  }
+
+  // Do not send recentHeadlines to Sarvam — local Jaccard dedupe only (cheaper input).
   const punchyResult = await buildPunchySummary({
     language,
     title: rawTitle,
@@ -254,30 +379,66 @@ export async function processIngestItem(id: string) {
   if (!punchyResult.ok) {
     await prisma.ingestItem.update({
       where: { id: item.id },
-      data: {
+      data: withIngestSlimmed({
         ingestStatus: "SKIPPED",
         publishStatus: "SKIPPED",
         summarizeStatus: "FAILED",
         processedAt: new Date(),
         lastError: `summarize_failed: ${punchyResult.reason}`,
         attempts: { increment: 1 },
-      },
+      }),
     });
     return { storyId: item.story?.id ?? null, published: false };
   }
   const punchy = punchyResult.summary;
 
+  const isDuplicate =
+    isNearDuplicateHeadline(punchy.headline, recentHeadlines, { minJaccard: 0.48 }) ||
+    isNearDuplicateHeadline(rawTitle, recentHeadlines, { minJaccard: 0.48 });
+
+  if (isDuplicate) {
+    await prisma.ingestItem.update({
+      where: { id: item.id },
+      data: withIngestSlimmed({
+        ingestStatus: "SKIPPED",
+        publishStatus: "SKIPPED",
+        summarizeStatus: "DONE",
+        processedAt: new Date(),
+        lastError: "duplicate_of_recent",
+        attempts: { increment: 1 },
+      }),
+    });
+    console.info(`[ingest] skip duplicate_of_recent item=${item.id} title="${rawTitle.slice(0, 60)}"`);
+    return { storyId: item.story?.id ?? null, published: false };
+  }
+
+  if (punchy.fabricated) {
+    await prisma.ingestItem.update({
+      where: { id: item.id },
+      data: withIngestSlimmed({
+        ingestStatus: "SKIPPED",
+        publishStatus: "SKIPPED",
+        summarizeStatus: "DONE",
+        processedAt: new Date(),
+        lastError: "fabricated_or_ai_junk",
+        attempts: { increment: 1 },
+      }),
+    });
+    console.info(`[ingest] skip fabricated_or_ai_junk item=${item.id} title="${rawTitle.slice(0, 60)}"`);
+    return { storyId: item.story?.id ?? null, published: false };
+  }
+
   // Final guard: Telugu title + English meta body must not become a "Telugu" card
   if (!isNativeCard(language, punchy.headline, punchy.body)) {
     await prisma.ingestItem.update({
       where: { id: item.id },
-      data: {
+      data: withIngestSlimmed({
         ingestStatus: "SKIPPED",
         publishStatus: "SKIPPED",
         processedAt: new Date(),
         lastError: `language_mismatch: English/meta body on feed=${language}`,
         attempts: { increment: 1 },
-      },
+      }),
     });
     return { storyId: item.story?.id ?? null, published: false };
   }
@@ -301,7 +462,7 @@ export async function processIngestItem(id: string) {
       `matched=${organized.matchedName ?? "-"} reach=${organized.reach} loc=${organized.locationId ?? "-"}`,
   );
 
-  // Soft launch: auto-publish trusted feeds with a category; use feed home when place is fuzzy.
+  // Auto-publish when the feed allows it and we have a category; fuzzy place → NATIONAL.
   // PINCODE is never a story place — resolve to town/mandal/district/state.
   // Never attach feed locationId while leaving reach NATIONAL.
   let locationId: string | null = await resolveNewsPlaceId(organized.locationId);
@@ -348,17 +509,14 @@ export async function processIngestItem(id: string) {
       (organized.confidence >= 0.7 ? 0.1 : 0)
     ).toFixed(2)
   );
+  // No desk review gate: autoPublish + category is enough (fuzzy place still goes live as NATIONAL).
   const shouldPublish =
-    !!item.sourceFeed.trusted &&
-    !!item.sourceFeed.autoPublish &&
-    !!organized.categoryId &&
-    placeOk;
+    !!item.sourceFeed.autoPublish && !!organized.categoryId;
 
-  // Already-live stories stay PUBLISHED (reprocess). New autos are immediately due
-  // SCHEDULED; rate = PUBLISH_DUE_LIMIT (5) per minute cron — no future slot stack.
+  // Already-live stories stay PUBLISHED (reprocess). New autos get staggered SCHEDULED slots.
   const alreadyLive = item.story?.status === "PUBLISHED" && !!item.story.publishedAt;
   const dripSchedule = shouldPublish && !alreadyLive;
-  const scheduledAt = dripSchedule ? new Date() : null;
+  const scheduledAt = dripSchedule ? await allocateNextAutoSlot(language) : null;
 
   const storyData: Prisma.StoryUncheckedCreateInput & Prisma.StoryUncheckedUpdateInput = {
     origin: "AUTO_RSS" as StoryOrigin,
@@ -369,8 +527,10 @@ export async function processIngestItem(id: string) {
     authorId: deskAuthorId,
     sourceFeedId: item.sourceFeedId,
     ingestItemId: item.id,
-    // Never copy RSS article URL; keep a desk-set link across reprocess.
-    sourceUrl: item.story?.sourceUrl ?? null,
+    // Most feeds omit outbound link; attachSourceUrl feeds (e.g. Repute Today) keep article URL.
+    sourceUrl: item.sourceFeed.attachSourceUrl
+      ? (articleUrl || item.story?.sourceUrl || null)
+      : (item.story?.sourceUrl ?? null),
     heroUrl: image.heroUrl,
     autoScore,
     autoFlags: {
@@ -428,7 +588,7 @@ export async function processIngestItem(id: string) {
 
   await prisma.ingestItem.update({
     where: { id: item.id },
-    data: {
+    data: withIngestSlimmed({
       categoryId: organized.categoryId,
       locationId,
       reach,
@@ -458,8 +618,9 @@ export async function processIngestItem(id: string) {
         language,
         deskAuthorId,
         scheduledAt: scheduledAt?.toISOString() ?? null,
+        slimmed: true,
       },
-    },
+    }),
   });
 
   // Drip: afterPublish runs from publishDueStories when the slot fires — not here.
@@ -468,13 +629,29 @@ export async function processIngestItem(id: string) {
 
 function processAutoLimit(explicit?: number) {
   if (explicit != null && Number.isFinite(explicit) && explicit > 0) return Math.floor(explicit);
-  return envInt("PROCESS_AUTO_LIMIT", 60);
+  return envInt("PROCESS_AUTO_LIMIT", 30);
 }
 
 export async function processPendingIngest(limit?: number) {
   const take = processAutoLimit(limit);
+  // Drop queued ta/kn/etc. items without calling Sarvam.
+  await prisma.ingestItem.updateMany({
+    where: {
+      OR: [{ ingestStatus: "PENDING" }, { ingestStatus: "FAILED" }],
+      language: { notIn: [...LANGUAGES] },
+    },
+    data: {
+      ingestStatus: "SKIPPED",
+      publishStatus: "SKIPPED",
+      processedAt: new Date(),
+      lastError: "unsupported_language",
+    },
+  });
   const rows = await prisma.ingestItem.findMany({
-    where: { OR: [{ ingestStatus: "PENDING" }, { ingestStatus: "FAILED" }] },
+    where: {
+      OR: [{ ingestStatus: "PENDING" }, { ingestStatus: "FAILED" }],
+      language: { in: [...LANGUAGES] },
+    },
     orderBy: { fetchedAt: "asc" },
     take,
     select: { id: true },
@@ -485,11 +662,17 @@ export async function processPendingIngest(limit?: number) {
       await processIngestItem(row.id);
       processed += 1;
     } catch (e) {
+      // Keep rawBody on FAILED so a later retry can re-summarize.
       await prisma.ingestItem.update({
         where: { id: row.id },
         data: { ingestStatus: "FAILED", lastError: (e as Error).message.slice(0, 1000), attempts: { increment: 1 } },
       });
     }
   }
-  return { queued: rows.length, processed };
+  // Backfill older processed rows that still hold article text.
+  const slimmed = await slimStaleIngestBodies(envInt("INGEST_SLIM_BATCH", 200)).catch(() => ({
+    scanned: 0,
+    slimmed: 0,
+  }));
+  return { queued: rows.length, processed, ...slimmed };
 }

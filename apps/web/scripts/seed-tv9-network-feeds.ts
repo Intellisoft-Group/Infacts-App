@@ -39,25 +39,11 @@ const TV9_NETWORK: Tv9Feed[] = [
     feedName: "TV9 Hindi — News sitemap",
   },
   {
-    language: "ta",
-    publisherName: "TV9 Tamil",
-    siteUrl: "https://www.tv9tamilnews.com",
-    feedUrl: "https://www.tv9tamilnews.com/news-sitemap.xml",
-    feedName: "TV9 Tamil — News sitemap",
-  },
-  {
     language: "en",
     publisherName: "TV9 News9 (English)",
     siteUrl: "https://www.news9live.com",
     feedUrl: "https://www.news9live.com/news-sitemap.xml",
     feedName: "TV9 News9 — News sitemap",
-  },
-  {
-    language: "kn",
-    publisherName: "TV9 Kannada",
-    siteUrl: "https://tv9kannada.com",
-    feedUrl: "https://tv9kannada.com/news-sitemap.xml",
-    feedName: "TV9 Kannada — News sitemap",
   },
 ];
 
@@ -72,8 +58,6 @@ async function ensureLocalCategory() {
       nameEn: "Local",
       nameTe: "స్థానికం",
       nameHi: "स्थानीय",
-      nameTa: "உள்ளூர்",
-      nameKn: "ಸ್ಥಳೀಯ",
       sortOrder: 10,
     },
   });

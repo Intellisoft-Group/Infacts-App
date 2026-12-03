@@ -18,7 +18,7 @@ Preflight: from `apps/web` run `npm run check:launch`.
 | **`NEXT_PUBLIC_SHARE_URL=https://read.infacts.net`** | Public shared news cards `/s/{id}` |
 | **`MEDIA_ROOT`** writable **or Bunny** | Story images (Bunny better; local disk OK for tiny launch) |
 | **Build + seed** | `prisma db push`, `db:seed`, `npm run build` |
-| **Cron: publish-due** | Scheduled stories go live |
+| **Cron: publish-due** (every minute) | Scheduled stories go live **and** Desk scheduled pushes fire (`publishDuePushCampaigns`). Without this cron, scheduled FCM stays queued. |
 | **Flutter → `https://api.infacts.net`** | `--dart-define=NEXT_PUBLIC_API_URL=https://api.infacts.net` |
 | **Full places import** (`db:import-places-all -- --fresh`) | National towns/villages + GPS nearest; `db:seed` alone is only a tiny AP demo tree |
 

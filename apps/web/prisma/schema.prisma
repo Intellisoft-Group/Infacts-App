@@ -13,6 +13,13 @@ enum UserKind {
   STAFF
 }
 
+enum UserGender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
 enum StoryKind {
   NEWS
   BREAKING
@@ -128,6 +135,8 @@ model User {
   phone          String?   @unique
   email          String?   @unique
   name           String?
+  gender         UserGender?
+  profileCompletedAt DateTime?
   avatarUrl      String?
   kind           UserKind  @default(READER)
   language       String    @default("en")
@@ -276,8 +285,6 @@ model Category {
   nameEn    String
   nameTe    String?
   nameHi    String?
-  nameTa    String?
-  nameKn    String?
   icon      String?
   sortOrder Int      @default(0)
   active    Boolean  @default(true)
@@ -292,8 +299,6 @@ model Location {
   name         String
   nameTe       String?
   nameHi       String?
-  nameTa       String?
-  nameKn       String?
   level        LocationLevel
   lat          Float?
   lng          Float?
@@ -443,8 +448,10 @@ model SourceFeed {
   location        Location?   @relation(fields: [locationId], references: [id])
   reach           Reach       @default(NATIONAL)
   active          Boolean     @default(true)
-  trusted         Boolean     @default(false)
-  autoPublish     Boolean     @default(false)
+  trusted         Boolean     @default(true)
+  autoPublish     Boolean     @default(true)
+  // Copy article URL onto Story.sourceUrl so Reader shows "Read full story".
+  attachSourceUrl Boolean     @default(false)
   pollMinutes     Int         @default(15)
   searchImageFallback Boolean @default(true)
   lastFetchedAt   DateTime?

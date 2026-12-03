@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Badge, EmptyState, fmtCompact } from "./ui";
 import ActionButton from "./ActionButton";
-import { call, useToast } from "./client";
+import { call, usePrompt, useToast } from "./client";
 
 export type NewsArticleRow = {
   id: string;
@@ -30,6 +30,7 @@ export type NewsArticleRow = {
 export default function NewsArticlesTable({ rows, canEdit }: { rows: NewsArticleRow[]; canEdit: boolean }) {
   const router = useRouter();
   const { notify, toastNode } = useToast();
+  const { ask, promptNode } = usePrompt();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
 
@@ -55,7 +56,14 @@ export default function NewsArticlesTable({ rows, canEdit }: { rows: NewsArticle
     if (!window.confirm(confirmMsg.replace("{n}", String(selected.size)))) return;
     let reason: string | undefined;
     if (needReason) {
-      const r = window.prompt(needReason);
+      const r = await ask({
+        title: "Reject articles",
+        message: needReason,
+        placeholder: "Add a short note for the record…",
+        multiline: true,
+        tone: "danger",
+        confirmLabel: "Reject",
+      });
       if (!r) return;
       reason = r;
     }
@@ -119,6 +127,7 @@ export default function NewsArticlesTable({ rows, canEdit }: { rows: NewsArticle
 
   return (
     <>
+      {promptNode}
       {toastNode}
       {canEdit && someSelected && (
         <div className="toolbar" style={{ borderBottom: "1px solid var(--line-soft)", padding: "10px 16px", gap: 8, flexWrap: "wrap" }}>

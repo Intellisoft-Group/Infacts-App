@@ -1,8 +1,11 @@
+import type { UserGender } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { json } from "@/lib/api";
 import { ApiError, readBody, str, wrap, type IdCtx } from "@/lib/http";
 import { audit, requireStaff } from "@/lib/admin-guard";
 import { isProductLang, normalizeProductLang } from "@/lib/langs";
+
+const GENDERS = new Set<UserGender>(["MALE", "FEMALE", "OTHER", "PREFER_NOT_TO_SAY"]);
 
 /** GET user + phone history for safety / verification. */
 export const GET = wrap<IdCtx>(async (req, { params }) => {
@@ -13,6 +16,8 @@ export const GET = wrap<IdCtx>(async (req, { params }) => {
     select: {
       id: true,
       name: true,
+      gender: true,
+      profileCompletedAt: true,
       phone: true,
       email: true,
       kind: true,
@@ -38,7 +43,7 @@ export const GET = wrap<IdCtx>(async (req, { params }) => {
   });
 });
 
-/** PATCH {name?, language?, kind?: READER|CONTRIBUTOR}  (STAFF is managed in /admin/staff) */
+/** PATCH {name?, gender?, language?, kind?: READER|CONTRIBUTOR}  (STAFF is managed in /admin/staff) */
 export const PATCH = wrap<IdCtx>(async (req, { params }) => {
   const ctx = await requireStaff(req, "users", "edit");
   const { id } = await params;
@@ -48,8 +53,26 @@ export const PATCH = wrap<IdCtx>(async (req, { params }) => {
   if (u.kind === "STAFF") throw new ApiError("Manage staff in the Staff area", 409);
   const data: Record<string, unknown> = {};
   if (b.name !== undefined) data.name = str(b.name, 80) ?? null;
+  if (b.gender !== undefined) {
+    if (b.gender === null || b.gender === "") data.gender = null;
+    else {
+      const raw = String(b.gender).toUpperCase();
+      if (!GENDERS.has(raw as UserGender)) throw new ApiError("Invalid gender", 422);
+      data.gender = raw as UserGender;
+    }
+  }
   if (b.language && isProductLang(String(b.language))) data.language = normalizeProductLang(String(b.language));
   if (b.kind && ["READER", "CONTRIBUTOR"].includes(b.kind)) data.kind = b.kind;
+  const nextName = data.name !== undefined ? (data.name as string | null) : u.name;
+  const nextGender = data.gender !== undefined ? (data.gender as UserGender | null) : u.gender;
+  if (
+    !u.profileCompletedAt &&
+    typeof nextName === "string" &&
+    nextName.trim().length >= 2 &&
+    nextGender
+  ) {
+    data.profileCompletedAt = new Date();
+  }
   await prisma.user.update({ where: { id }, data });
   await audit(ctx, "user:update", "users", id, data as never);
   return json({ ok: true });

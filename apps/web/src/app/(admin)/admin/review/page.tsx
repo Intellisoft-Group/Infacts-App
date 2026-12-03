@@ -93,6 +93,9 @@ export default async function ReviewPage() {
         about: a.about,
         status: a.status,
         updatedAt: a.updatedAt.toISOString(),
+        idFrontUrl: publicMediaUrl(a.idFrontUrl),
+        idBackUrl: publicMediaUrl(a.idBackUrl),
+        selfieUrl: publicMediaUrl(a.selfieUrl),
       }))}
     />
   );

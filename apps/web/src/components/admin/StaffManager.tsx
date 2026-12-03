@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { call, Modal, useToast } from "./client";
+import { call, Modal, usePrompt, useToast } from "./client";
 import { Badge, fmtDate } from "./ui";
 
 export type StaffRow = {
@@ -31,6 +31,7 @@ export default function StaffManager({
 }) {
   const router = useRouter();
   const { notify, toastNode } = useToast();
+  const { ask, promptNode } = usePrompt();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", phone: "", password: "", roleId: roles[0]?.id ?? "", districtScope: "" });
   const [err, setErr] = useState("");
@@ -123,8 +124,15 @@ export default function StaffManager({
                     <div className="row-actions">
                       <button
                         className="btn sm"
-                        onClick={() => {
-                          const pw = window.prompt("New password (min 8 characters)");
+                        onClick={async () => {
+                          const pw = await ask({
+                            title: "Reset password",
+                            message: "Set a new password for this staff account.",
+                            placeholder: "New password",
+                            inputType: "password",
+                            minLength: 8,
+                            confirmLabel: "Set password",
+                          });
                           if (pw) patch(r.id, { password: pw }, "Password reset");
                         }}
                       >
@@ -200,6 +208,7 @@ export default function StaffManager({
           </form>
         </Modal>
       )}
+      {promptNode}
       {toastNode}
     </div>
   );

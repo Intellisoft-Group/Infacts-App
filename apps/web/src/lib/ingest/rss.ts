@@ -331,7 +331,7 @@ async function fetchText(url: string): Promise<string> {
     headers: {
       accept: FEED_ACCEPT,
       "user-agent": FEED_UA,
-      "accept-language": "te,hi,ta,en;q=0.9",
+      "accept-language": "te,hi,en;q=0.9",
     },
     timeoutMs: 20_000,
   });

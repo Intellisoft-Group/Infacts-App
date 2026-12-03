@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { call, useToast } from "./client";
+import { call, usePrompt, useToast } from "./client";
 import { Badge, EmptyState, PageHeader, fmtCompact, fmtDate } from "./ui";
 
 export type QueueStory = {
@@ -37,9 +37,74 @@ export type QueueApp = {
   about: string | null;
   status: string;
   updatedAt: string;
+  idFrontUrl?: string | null;
+  idBackUrl?: string | null;
+  selfieUrl?: string | null;
 };
 
-const LANG: Record<string, string> = { te: "Telugu", en: "English", hi: "Hindi", ta: "Tamil", kn: "Kannada" };
+function KycThumbs({
+  front,
+  back,
+  selfie,
+}: {
+  front?: string | null;
+  back?: string | null;
+  selfie?: string | null;
+}) {
+  const items: { label: string; href: string | null | undefined }[] = [
+    { label: "ID front", href: front },
+    { label: "ID back", href: back },
+    { label: "Selfie", href: selfie },
+  ];
+  return (
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+      {items.map((it) =>
+        it.href ? (
+          <a
+            key={it.label}
+            href={it.href}
+            target="_blank"
+            rel="noreferrer"
+            title={it.label}
+            style={{
+              display: "block",
+              width: 56,
+              height: 56,
+              borderRadius: 8,
+              overflow: "hidden",
+              border: "1px solid var(--line-soft)",
+              background: "var(--surface-2, #f4f4f5)",
+            }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={it.href} alt={it.label} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          </a>
+        ) : (
+          <span
+            key={it.label}
+            className="muted small"
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: 8,
+              border: "1px dashed var(--line-soft)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              textAlign: "center",
+              padding: 4,
+              fontSize: 10,
+            }}
+          >
+            No {it.label}
+          </span>
+        ),
+      )}
+    </div>
+  );
+}
+
+const LANG: Record<string, string> = { te: "Telugu", en: "English", hi: "Hindi" };
 const initials = (n?: string | null) =>
   (n ?? "?")
     .split(/\s+/)
@@ -172,6 +237,7 @@ export default function ReviewQueue({
   const [busy, setBusy] = useState<string | null>(null);
   const [focusKey, setFocusKey] = useState(0);
   const { notify, toastNode } = useToast();
+  const { ask, promptNode } = usePrompt();
 
   const cur = stories[Math.min(idx, Math.max(0, stories.length - 1))];
   const more = total !== undefined && total > stories.length ? total - stories.length : 0;
@@ -189,8 +255,15 @@ export default function ReviewQueue({
     }
   }
   const patch = (id: string, body: Record<string, unknown>) => call("PATCH", `/api/v1/admin/stories/${id}`, body);
-  function reject(s: QueueStory) {
-    const reason = window.prompt("Reason for sending back to the reporter?");
+  async function reject(s: QueueStory) {
+    const reason = await ask({
+      title: "Send back to reporter",
+      message: "Reason for sending back to the reporter?",
+      placeholder: "What should the reporter fix?",
+      multiline: true,
+      tone: "danger",
+      confirmLabel: "Reject",
+    });
     if (reason) run(s.id, () => patch(s.id, { action: "reject", reason }), "Rejected");
   }
 
@@ -418,6 +491,7 @@ export default function ReviewQueue({
                     <td>
                       <div className="cell-title">{a.fullName ?? "—"}</div>
                       <div className="cell-sub">{a.phone}</div>
+                      <KycThumbs front={a.idFrontUrl} back={a.idBackUrl} selfie={a.selfieUrl} />
                     </td>
                     <td>{a.city ?? "—"}</td>
                     <td>{a.languages.join(", ") || "—"}</td>
@@ -443,9 +517,22 @@ export default function ReviewQueue({
                           <button
                             className="btn danger sm"
                             disabled={busy === a.id}
-                            onClick={() => {
-                              const reason = window.prompt("Reason for rejection?");
-                              if (reason) run(a.id, () => call("PATCH", `/api/v1/admin/applications/${a.id}`, { action: "reject", reason }), "Rejected");
+                            onClick={async () => {
+                              const reason = await ask({
+                                title: "Reject application",
+                                message: "Reason for rejection?",
+                                placeholder: "Share why this application is being declined…",
+                                multiline: true,
+                                tone: "danger",
+                                confirmLabel: "Reject",
+                              });
+                              if (reason) {
+                                run(
+                                  a.id,
+                                  () => call("PATCH", `/api/v1/admin/applications/${a.id}`, { action: "reject", reason }),
+                                  "Rejected",
+                                );
+                              }
                             }}
                           >
                             Reject
@@ -461,6 +548,7 @@ export default function ReviewQueue({
           </div>
         </div>
       )}
+      {promptNode}
       {toastNode}
     </>
   );

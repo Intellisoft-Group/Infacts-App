@@ -53,8 +53,6 @@ const LANGS = [
   { code: "en", label: "English", name: "English" },
   { code: "te", label: "తెలుగు", name: "Telugu" },
   { code: "hi", label: "हिन्दी", name: "Hindi" },
-  { code: "ta", label: "தமிழ்", name: "Tamil" },
-  { code: "kn", label: "ಕನ್ನಡ", name: "Kannada" },
 ];
 /** Soft word ceiling; hard fit is combined graphemes (matches server). */
 const MAX_WORDS = 80;
@@ -279,14 +277,6 @@ export default function PostEditor({
     }
   }
 
-  function spelling() {
-    const issues: string[] = [];
-    if (/\s{2,}/.test(cur.body)) issues.push("double spaces");
-    if (/\b(\w+)\s+\1\b/i.test(cur.body)) issues.push("repeated words");
-    if (/\s[,.;!?]/.test(cur.body)) issues.push("space before punctuation");
-    if (/(^|[.!?]\s+)[a-z]/.test(cur.body)) issues.push("sentence not capitalised");
-    notify(issues.length ? `Check: ${issues.join(", ")}` : "No obvious problems found");
-  }
   async function duplicates() {
     const q = cur.headline.trim().split(/\s+/).slice(0, 3).join(" ");
     if (!q) return notify("Add a headline first", true);
@@ -467,9 +457,6 @@ export default function PostEditor({
                     Copy from English
                   </button>
                 )}
-                <button type="button" className="btn sm" style={{ fontSize: 12.5 }} disabled={locked} onClick={spelling}>
-                  Check spelling
-                </button>
                 <button type="button" className="btn sm" style={{ fontSize: 12.5 }} onClick={duplicates}>
                   Find duplicates
                 </button>

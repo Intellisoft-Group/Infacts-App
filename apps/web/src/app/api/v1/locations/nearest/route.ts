@@ -21,7 +21,6 @@ type Crumb = {
   name: string;
   nameTe: string | null;
   nameHi: string | null;
-  nameTa: string | null;
   level: string;
   postalCode?: string | null;
   parent?: unknown;
@@ -34,7 +33,6 @@ type LocRow = {
   name: string;
   nameTe: string | null;
   nameHi: string | null;
-  nameTa: string | null;
   level: string;
   parentId: string | null;
   lat: number | null;
@@ -65,7 +63,6 @@ export const GET = wrap(async (req) => {
     name: true,
     nameTe: true,
     nameHi: true,
-    nameTa: true,
     level: true,
     postalCode: true,
   } as const;
@@ -88,7 +85,6 @@ export const GET = wrap(async (req) => {
           name: true,
           nameTe: true,
           nameHi: true,
-          nameTa: true,
           level: true,
           parentId: true,
           lat: true,

@@ -2,13 +2,10 @@ import { prisma } from "@/lib/prisma";
 import { json } from "@/lib/api";
 import { ApiError, currentUser, wrap, type IdCtx } from "@/lib/http";
 import { serializeStories, storyInclude } from "@/lib/serializers";
-import { publishDueStories } from "@/lib/stories";
-
 export const dynamic = "force-dynamic";
 
 export const GET = wrap<IdCtx>(async (req, { params }) => {
   const { id } = await params;
-  await publishDueStories();
   const user = await currentUser(req);
   const story = await prisma.story.findUnique({ where: { id }, include: storyInclude });
   if (!story) throw new ApiError("Story not found", 404);

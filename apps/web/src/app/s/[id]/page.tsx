@@ -67,7 +67,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   };
 }
 
-const LANG_NAMES: Record<string, string> = { en: "English", te: "తెలుగు", hi: "हिन्दी", ta: "தமிழ்", kn: "ಕನ್ನಡ" };
+const LANG_NAMES: Record<string, string> = { en: "English", te: "తెలుగు", hi: "हिन्दी" };
 
 /** Shared story web page — design/source/ShareWeb.dc.html (3-11). */
 export default async function SharePage({ params, searchParams }: Props) {

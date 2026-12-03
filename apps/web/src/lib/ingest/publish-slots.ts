@@ -1,49 +1,35 @@
 import { prisma } from "../prisma";
 
-/**
- * Legacy gap helper (digest soft throttle in notify).
- * New AUTO_RSS stories use scheduledAt=now; rate = PUBLISH_DUE_LIMIT / minute.
- */
+/** Seconds between AUTO_RSS go-live slots per language (default 12). */
 export function autoPublishGapSec() {
   const sec = Number(process.env.AUTO_PUBLISH_GAP_SEC ?? 12);
-  return Math.max(12, Number.isFinite(sec) ? sec : 12);
-}
-
-function gapMs() {
-  return autoPublishGapSec() * 1000;
+  return Number.isFinite(sec) && sec > 0 ? Math.floor(sec) : 12;
 }
 
 /**
- * @deprecated Prefer scheduledAt=now + PUBLISH_DUE_LIMIT. Kept for ad-hoc tooling.
+ * Next SCHEDULED time for AUTO_RSS in this language — spreads continuous updates
+ * instead of making every processed story immediately due.
  */
-export async function nextAutoPublishSlot(now = new Date()): Promise<Date> {
-  const gap = gapMs();
-  const t = now.getTime();
+export async function allocateNextAutoSlot(language: string): Promise<Date> {
+  const gapMs = autoPublishGapSec() * 1000;
+  const now = Date.now();
+  const lang = (language || "en").toLowerCase();
 
-  const [maxScheduled, maxPublished] = await Promise.all([
-    prisma.story.aggregate({
-      where: {
-        origin: "AUTO_RSS",
-        status: "SCHEDULED",
-        scheduledAt: { not: null },
-      },
-      _max: { scheduledAt: true },
-    }),
-    prisma.story.aggregate({
-      where: {
-        origin: "AUTO_RSS",
-        status: "PUBLISHED",
-        publishedAt: { gte: new Date(t - gap) },
-      },
-      _max: { publishedAt: true },
-    }),
-  ]);
+  const last = await prisma.story.findFirst({
+    where: {
+      origin: "AUTO_RSS",
+      editions: { some: { language: lang } },
+      OR: [{ status: "SCHEDULED", scheduledAt: { not: null } }, { status: "PUBLISHED", publishedAt: { not: null } }],
+    },
+    orderBy: [{ scheduledAt: "desc" }, { publishedAt: "desc" }],
+    select: { scheduledAt: true, publishedAt: true },
+  });
 
-  const last = Math.max(
-    maxScheduled._max.scheduledAt?.getTime() ?? 0,
-    maxPublished._max.publishedAt?.getTime() ?? 0
+  const lastMs = Math.max(
+    last?.scheduledAt?.getTime() ?? 0,
+    last?.publishedAt?.getTime() ?? 0,
+    now,
   );
-
-  if (!last) return now;
-  return new Date(Math.max(t, last + gap));
+  const next = lastMs <= now ? now + gapMs : lastMs + gapMs;
+  return new Date(next);
 }

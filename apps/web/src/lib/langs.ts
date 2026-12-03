@@ -18,8 +18,6 @@ export function localizedLabel(
     en?: string | null;
     te?: string | null;
     hi?: string | null;
-    ta?: string | null;
-    kn?: string | null;
     fallback?: string | null;
   }
 ): string {
@@ -28,16 +26,12 @@ export function localizedLabel(
     en: labels.en,
     te: labels.te,
     hi: labels.hi,
-    ta: labels.ta,
-    kn: labels.kn,
-  };
+    };
   const pick =
     byCode[code] ||
     labels.en ||
     labels.te ||
-    labels.hi ||
-    labels.ta ||
-    labels.kn ||
+    labels.hi   ||
     labels.fallback ||
     "";
   return String(pick).trim();
@@ -47,6 +41,4 @@ export const LANG_DISPLAY: Record<string, string> = {
   en: "English",
   te: "Telugu",
   hi: "Hindi",
-  ta: "Tamil",
-  kn: "Kannada",
 };

@@ -2,7 +2,6 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { getAdEveryN } from "./settings";
 import { getMaxAdsPerFeedPage, liveAds, publishDueCampaigns } from "./campaigns";
-import { publishDueStories } from "./stories";
 import {
   proximityContext,
   proximityScore,
@@ -51,7 +50,7 @@ export async function buildFeed(opts: {
   /** Reader's place; when set, the feed is limited to national + nearby/relevant stories. */
   locationId?: string | null;
 }) {
-  await Promise.all([publishDueStories(), publishDueCampaigns()]);
+  await publishDueCampaigns();
   const page = Math.max(1, opts.page ?? 1);
   const pageSize = opts.pageSize ?? FEED_PAGE_SIZE;
   const filtered = !!(opts.date || opts.category);

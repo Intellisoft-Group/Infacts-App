@@ -11,17 +11,6 @@ const INDIC_FONTS =
   [
     "family=Noto+Sans+Telugu:wght@400;600;700",
     "family=Noto+Sans+Devanagari:wght@400;600;700",
-    "family=Noto+Sans+Tamil:wght@400;600;700",
-    "family=Noto+Sans+Kannada:wght@400;600;700",
-    "family=Noto+Sans+Malayalam:wght@400;600;700",
-    "family=Noto+Sans+Bengali:wght@400;600;700",
-    "family=Noto+Sans+Gujarati:wght@400;600;700",
-    "family=Noto+Sans+Gurmukhi:wght@400;600;700",
-    "family=Noto+Sans+Oriya:wght@400;600;700",
-    "family=Noto+Nastaliq+Urdu:wght@400;700",
-    "family=Noto+Sans+Arabic:wght@400;700",
-    "family=Noto+Sans+Meetei+Mayek:wght@400;700",
-    "family=Noto+Sans+Ol+Chiki:wght@400;700",
   ].join("&") +
   "&display=swap";
 

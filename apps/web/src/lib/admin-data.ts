@@ -268,7 +268,7 @@ export async function getDashboardView() {
       id: s.id,
       title: bestEdition(s)?.headline ?? "(untitled)",
       category: s.category?.nameEn ?? "—",
-      langs: s.editions.map((e) => ({ en: "English", te: "Telugu", hi: "Hindi", ta: "Tamil", kn: "Kannada" } as Record<string, string>)[e.language] ?? e.language.toUpperCase()),
+      langs: s.editions.map((e) => ({ en: "English", te: "Telugu", hi: "Hindi" } as Record<string, string>)[e.language] ?? e.language.toUpperCase()),
     })),
     queue: queue.map((s) => ({
       id: s.id,

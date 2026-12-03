@@ -55,11 +55,16 @@ export function serializeUser(u: UserWithStaff) {
   const latestApp = [...(u.applications ?? [])].sort(
     (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()
   )[0];
+  const nameTrim = (u.name ?? "").trim();
+  const needsProfile = !u.guest && (!nameTrim || !u.gender);
   return {
     id: u.id,
     phone: u.phone,
     email: u.email,
     name: u.name,
+    gender: u.gender ?? null,
+    profileCompletedAt: u.profileCompletedAt ?? null,
+    needsProfile,
     avatarUrl: u.avatarUrl,
     kind: u.kind,
     language: u.language,
@@ -101,7 +106,6 @@ export function serializeStory(
         en: s.category.nameEn,
         te: s.category.nameTe,
         hi: s.category.nameHi,
-        ta: s.category.nameTa,
         fallback: s.category.nameEn,
       })
     : null;
@@ -141,8 +145,7 @@ export function serializeStory(
           nameEn: s.category.nameEn,
           nameTe: s.category.nameTe,
           nameHi: s.category.nameHi,
-          nameTa: s.category.nameTa,
-        }
+          }
       : null,
     location: s.location
       ? {

@@ -97,7 +97,7 @@ export const POST = wrap(async (req) => {
           status: "APPROVED",
           fullName: user.name ?? "Reporter",
           city: "Bestavaripeta",
-          languages: ["en", "te", "hi", "ta", "kn"],
+          languages: ["en", "te", "hi"],
           about: "Local development reporter access.",
         },
       });

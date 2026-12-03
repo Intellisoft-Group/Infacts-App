@@ -33,6 +33,8 @@ export const GET = wrap(async (req) => {
       select: {
         id: true,
         name: true,
+        gender: true,
+        profileCompletedAt: true,
         phone: true,
         email: true,
         kind: true,

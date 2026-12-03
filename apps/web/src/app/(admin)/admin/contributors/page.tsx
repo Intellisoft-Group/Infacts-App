@@ -3,6 +3,7 @@ import { requirePage } from "@/lib/admin-guard";
 import { Badge, EmptyState, PageHeader, fmtInr, fmtNum } from "@/components/admin/ui";
 import ActionButton from "@/components/admin/ActionButton";
 import { timeAgo } from "@/lib/admin-data";
+import { publicMediaUrl } from "@/lib/media-url";
 
 export const metadata = { title: "Contributors" };
 export const dynamic = "force-dynamic";
@@ -80,6 +81,40 @@ export default async function ContributorsPage() {
                   ))}
                 </div>
                 {a.rejectReason && <span className="muted small">{a.rejectReason}</span>}
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+                  {(
+                    [
+                      ["ID front", publicMediaUrl(a.idFrontUrl)],
+                      ["ID back", publicMediaUrl(a.idBackUrl)],
+                      ["Selfie", publicMediaUrl(a.selfieUrl)],
+                    ] as const
+                  ).map(([label, href]) =>
+                    href ? (
+                      <a
+                        key={label}
+                        href={href}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={label}
+                        style={{
+                          display: "block",
+                          width: 52,
+                          height: 52,
+                          borderRadius: 8,
+                          overflow: "hidden",
+                          border: "1px solid var(--line-soft)",
+                        }}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={href} alt={label} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      </a>
+                    ) : (
+                      <span key={label} className="muted small" style={{ fontSize: 11 }}>
+                        No {label}
+                      </span>
+                    ),
+                  )}
+                </div>
                 {canEdit && (
                   <div className="actions" style={{ flexWrap: "wrap" }}>
                     <ActionButton

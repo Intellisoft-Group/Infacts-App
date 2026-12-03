@@ -10,8 +10,6 @@ const LANGS = [
   { value: "en", label: "English" },
   { value: "te", label: "Telugu" },
   { value: "hi", label: "Hindi" },
-  { value: "ta", label: "Tamil" },
-  { value: "kn", label: "Kannada" },
 ];
 
 export default async function AudioPage() {

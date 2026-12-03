@@ -22,10 +22,9 @@ const CATEGORIES: Array<{
   nameEn: string;
   nameTe: string;
   nameHi: string;
-  nameTa: string;
 }> = [
-  { slug: "entertainment", nameEn: "Entertainment", nameTe: "వినోదం", nameHi: "मनोरंजन", nameTa: "பொழுதுபோக்கு" },
-  { slug: "science", nameEn: "Science", nameTe: "సైన్స్", nameHi: "विज्ञान", nameTa: "அறிவியல்" },
+  { slug: "entertainment", nameEn: "Entertainment", nameTe: "వినోదం", nameHi: "मनोरंजन" },
+  { slug: "science", nameEn: "Science", nameTe: "సైన్స్", nameHi: "विज्ञान" },
 ];
 
 const FEEDS: Array<{
@@ -63,14 +62,12 @@ async function ensureCategories() {
         nameEn: c.nameEn,
         nameTe: c.nameTe,
         nameHi: c.nameHi,
-        nameTa: c.nameTa,
       },
       create: {
         slug: c.slug,
         nameEn: c.nameEn,
         nameTe: c.nameTe,
         nameHi: c.nameHi,
-        nameTa: c.nameTa,
         sortOrder: 100,
       },
     });

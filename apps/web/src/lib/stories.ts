@@ -9,7 +9,8 @@ import { broadcastStoryPush, flushPendingStoryDigests, notifyUser } from "./noti
 
 /** Soft word ceiling (legacy); hard card fit is MAX_CARD_GRAPHEMES in card-budget. */
 export const MAX_BODY_WORDS = MAX_CARD_WORDS;
-export const LANGUAGES = ["en", "te", "hi", "ta", "kn"] as const;
+/** Product languages (Sarvam ingest + Reader). Keep lean for API cost. */
+export const LANGUAGES = ["en", "te", "hi"] as const;
 
 export type EditionInput = { language: string; headline?: string; body?: string };
 
@@ -50,7 +51,7 @@ export function cleanEditions(input: unknown): { language: string; headline: str
  * Promote scheduled stories whose time has arrived (desk schedules + AUTO_RSS drip).
  * Sets go-live publishedAt, then afterPublish (push). Call from minute cron.
  * Atomic claim: only one concurrent caller wins each row.
- * Rate: PUBLISH_DUE_LIMIT (default 5) **per language** per run (~25/min max across en/te/hi/ta/kn).
+ * Rate: PUBLISH_DUE_LIMIT (default 5) **per language** per run (~15/min max across en/te/hi).
  */
 function publishDueLimit() {
   const n = Number(process.env.PUBLISH_DUE_LIMIT ?? 5);
@@ -76,10 +77,9 @@ export async function publishDueStories() {
     });
     let langClaimed = 0;
     for (const s of due) {
-      const goLive = s.scheduledAt && s.scheduledAt.getTime() <= now.getTime() ? s.scheduledAt : now;
       const result = await prisma.story.updateMany({
         where: { id: s.id, status: "SCHEDULED", scheduledAt: { lte: now } },
-        data: { status: "PUBLISHED", publishedAt: goLive, scheduledAt: s.scheduledAt ?? goLive },
+        data: { status: "PUBLISHED", publishedAt: now, scheduledAt: s.scheduledAt ?? now },
       });
       // Skip if another lang bucket or worker already claimed this story.
       if (result.count !== 1) continue;
@@ -177,7 +177,7 @@ async function finishAutoPushClaim(
 export async function afterPublish(storyId: string) {
   const s = await prisma.story.findUnique({
     where: { id: storyId },
-    include: { editions: true, author: true },
+    include: { editions: true, author: true, category: { select: { slug: true } } },
   });
   if (!s) return;
 
@@ -191,10 +191,13 @@ export async function afterPublish(storyId: string) {
     }
     const primary =
       s.editions.find((x) => x.language === "en") ?? s.editions[0];
-    const campaignTitle =
-      s.breaking || s.kind === "BREAKING"
-        ? `Breaking: ${primary.headline}`
-        : primary.headline;
+    const isBreaking = s.breaking || s.kind === "BREAKING";
+    // Ingest drip uses digest + User.topics; desk/manual/breaking stay immediate headlines for everyone.
+    const useDigest =
+      !isBreaking && (s.origin === "AUTO_RSS" || !!s.ingestItemId);
+    const campaignTitle = isBreaking
+      ? `Breaking: ${primary.headline}`
+      : primary.headline;
     // Deterministic claim id: unique PK so parallel afterPublish cannot double-send.
     const claimId = `auto-push-${s.id}`;
     if (await claimAutoPush(claimId, campaignTitle, s.id)) {
@@ -207,13 +210,29 @@ export async function afterPublish(storyId: string) {
             headline: x.headline,
             body: x.body,
           })),
-          breaking: s.breaking || s.kind === "BREAKING",
-          immediate: true,
-          kind: s.breaking || s.kind === "BREAKING" ? "BREAKING" : "STORY",
+          breaking: isBreaking,
+          immediate: !useDigest,
+          kind: isBreaking ? "BREAKING" : "STORY",
           imageUrl: hero,
+          categorySlug: s.category?.slug ?? null,
           data: { storyId: s.id, ...(hero ? { imageUrl: hero } : {}) },
         });
-        await finishAutoPushClaim(claimId, s.id, campaignTitle, result);
+        if (useDigest && !result.skipped) {
+          // Queued for digest; publish-due flushes before exit. Mark sent so we don't re-queue.
+          console.info(
+            `[fcm] afterPublish digest-queued story=${s.id} langs=${result.languages.join(",") || "-"}`,
+          );
+          await prisma.pushCampaign.update({
+            where: { id: claimId },
+            data: {
+              status: "sent",
+              sentAt: new Date(),
+              title: campaignTitle.slice(0, 120),
+            },
+          });
+        } else {
+          await finishAutoPushClaim(claimId, s.id, campaignTitle, result);
+        }
       } catch (e) {
         console.error("[fcm] afterPublish threw — reclaiming pending", storyId, e);
         await prisma.pushCampaign.update({

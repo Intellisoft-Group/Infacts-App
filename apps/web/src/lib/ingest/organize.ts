@@ -127,12 +127,12 @@ export async function organizeStory(input: OrganizeInput) {
   if (!categoryId) {
     const categories = await prisma.category.findMany({
       where: { active: true },
-      select: { id: true, slug: true, nameEn: true, nameTe: true, nameHi: true, nameTa: true },
+      select: { id: true, slug: true, nameEn: true, nameTe: true, nameHi: true },
     });
     const cat =
       categories.find((c) => categoryHint && (c.slug === categoryHint || c.nameEn.toLowerCase() === categoryHint)) ||
       categories.find((c) =>
-        [c.slug, c.nameEn, c.nameTe ?? "", c.nameHi ?? "", c.nameTa ?? ""].some((v) => v && cardText.includes(v.toLowerCase()))
+        [c.slug, c.nameEn, c.nameTe ?? "", c.nameHi ?? ""].some((v) => v && cardText.includes(v.toLowerCase()))
       );
     categoryId = cat?.id ?? null;
   }
@@ -150,10 +150,10 @@ export async function organizeStory(input: OrganizeInput) {
     const ids = [input.defaultLocationId, ...(await descendantIds(input.defaultLocationId, 800))];
     const locations = await prisma.location.findMany({
       where: { id: { in: ids }, level: { in: ["LOCALITY", "DISTRICT", "STATE", "MANDAL"] } },
-      select: { name: true, nameTe: true, nameHi: true, nameTa: true, nameKn: true },
+      select: { name: true, nameTe: true, nameHi: true },
     });
     for (const l of locations) {
-      for (const alias of [l.name, l.nameTe, l.nameHi, l.nameTa, l.nameKn]) {
+      for (const alias of [l.name, l.nameTe, l.nameHi]) {
         if (alias && alias.length >= 3 && placeScanText.includes(alias.toLowerCase())) {
           hints.push(alias);
           break;

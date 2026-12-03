@@ -1,3 +1,4 @@
+import type { UserGender } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { json } from "@/lib/api";
 import { ApiError, readBody, requireUser, str, wrap } from "@/lib/http";
@@ -5,6 +6,8 @@ import { loadUserWithStaff } from "@/lib/session";
 import { serializeUser, type UserWithStaff } from "@/lib/serializers";
 import { isProductLang, normalizeProductLang } from "@/lib/langs";
 import { resolveNewsPlaceId } from "@/lib/locations";
+
+const GENDERS = new Set<UserGender>(["MALE", "FEMALE", "OTHER", "PREFER_NOT_TO_SAY"]);
 
 export const GET = wrap(async (req) => {
   const u = await requireUser(req);
@@ -16,7 +19,19 @@ export const PATCH = wrap(async (req) => {
   const u = await requireUser(req);
   const b = await readBody(req);
   const data: Record<string, unknown> = {};
-  if (b.name !== undefined) data.name = str(b.name, 80) ?? null;
+  if (b.name !== undefined) {
+    const name = str(b.name, 80)?.trim() ?? null;
+    if (name !== null && name.length > 0 && name.length < 2) {
+      throw new ApiError("Name must be at least 2 characters", 422);
+    }
+    data.name = name;
+  }
+  if (b.gender !== undefined) {
+    if (u.guest) throw new ApiError("Sign in with phone to save your profile", 403);
+    const raw = String(b.gender || "").toUpperCase();
+    if (!GENDERS.has(raw as UserGender)) throw new ApiError("Invalid gender", 422);
+    data.gender = raw as UserGender;
+  }
   if (b.avatarUrl !== undefined) data.avatarUrl = str(b.avatarUrl, 500) ?? null;
   if (b.email !== undefined) {
     const email = str(b.email, 120)?.toLowerCase();
@@ -44,9 +59,25 @@ export const PATCH = wrap(async (req) => {
   }
   if (Array.isArray(b.topics)) data.topics = b.topics.filter((t: unknown) => typeof t === "string").slice(0, 30);
 
+  // Completing name + gender stamps profileCompletedAt (phone readers only).
+  const nextName =
+    data.name !== undefined ? (data.name as string | null) : u.name;
+  const nextGender =
+    data.gender !== undefined ? (data.gender as UserGender | null) : u.gender;
+  if (
+    !u.guest &&
+    !u.profileCompletedAt &&
+    typeof nextName === "string" &&
+    nextName.trim().length >= 2 &&
+    nextGender
+  ) {
+    data.profileCompletedAt = new Date();
+  }
+
   // Profile fields first — FCM upsert must not block language/location saves.
   await prisma.user.update({ where: { id: u.id }, data });
 
+  let fcmError: string | null = null;
   if (typeof b.fcmToken === "string" && b.fcmToken) {
     const onFeed =
       typeof b.onFeed === "boolean"
@@ -72,10 +103,18 @@ export const PATCH = wrap(async (req) => {
         },
       });
     } catch (e) {
-      console.warn("[me] fcmToken upsert failed", (e as Error)?.message ?? e);
+      fcmError = (e as Error)?.message ?? "fcm upsert failed";
+      console.warn("[me] fcmToken upsert failed", fcmError);
     }
   }
 
   const full = await loadUserWithStaff(u.id);
-  return json({ user: serializeUser(full as UserWithStaff) });
+  return json({
+    user: serializeUser(full as UserWithStaff),
+    ...(typeof b.fcmToken === "string" && b.fcmToken
+      ? fcmError
+        ? { fcmOk: false, fcmError }
+        : { fcmOk: true }
+      : {}),
+  });
 });

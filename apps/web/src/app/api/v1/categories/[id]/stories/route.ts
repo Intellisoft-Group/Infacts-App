@@ -5,13 +5,10 @@ import { serializeStories, storyInclude } from "@/lib/serializers";
 import { publishedWhere, FEED_PAGE_SIZE } from "@/lib/feed";
 import { excludeHiddenCategories, READER_HIDDEN_CATEGORY_SLUGS } from "@/lib/reader-content";
 import { reachWhereForReader } from "@/lib/locations";
-import { publishDueStories } from "@/lib/stories";
-
 export const dynamic = "force-dynamic";
 
 export const GET = wrap<IdCtx>(async (req, { params }) => {
   const { id } = await params;
-  await publishDueStories();
   const user = await currentUser(req);
   const sp = new URL(req.url).searchParams;
   const page = int(sp.get("page"), 1, 1, 10_000);

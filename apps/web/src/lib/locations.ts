@@ -6,14 +6,14 @@ const MAX_DESCENDANTS = 2000;
 
 /** Chain from the node up to the root: [node, parent, grandparent, ...]. */
 export async function ancestorsOf(locationId: string) {
-  const chain: { id: string; name: string; nameTe: string | null; nameHi: string | null; nameTa: string | null; level: string; parentId: string | null }[] = [];
+  const chain: { id: string; name: string; nameTe: string | null; nameHi: string | null; level: string; parentId: string | null }[] = [];
   const seen = new Set<string>();
   let cursor: string | null = locationId;
   while (cursor && chain.length < MAX_DEPTH && !seen.has(cursor)) {
     seen.add(cursor);
     const row: (typeof chain)[number] | null = await prisma.location.findUnique({
       where: { id: cursor },
-      select: { id: true, name: true, nameTe: true, nameHi: true, nameTa: true, level: true, parentId: true },
+      select: { id: true, name: true, nameTe: true, nameHi: true, level: true, parentId: true },
     });
     if (!row) break;
     chain.push(row);

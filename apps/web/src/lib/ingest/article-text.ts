@@ -27,8 +27,6 @@ function decodeHtmlEntities(s: string) {
 function acceptLanguage(lang: string) {
   if (lang === "te") return "te,en;q=0.8";
   if (lang === "hi") return "hi,en;q=0.8";
-  if (lang === "ta") return "ta,en;q=0.8";
-  if (lang === "kn") return "kn,en;q=0.8";
   return "en,hi;q=0.8";
 }
 
@@ -87,7 +85,7 @@ export function firstParagraphFromHtml(html: string, language: string): string |
 
   if (!paragraphs.length) return null;
 
-  if (lang === "te" || lang === "hi" || lang === "ta" || lang === "kn") {
+  if (lang === "te" || lang === "hi") {
     const native = paragraphs.find((p) => hasNativeScript(p, lang) && !isMostlyLatin(p));
     return native || null;
   }
@@ -109,8 +107,8 @@ const PLACE_TEXT_CAP = 8000;
 
 /** Default Sarvam source size; override with SARVAM_SOURCE_CHAR_CAP (max 8000). */
 export function summarizeTextCap() {
-  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || 5000);
-  if (!Number.isFinite(raw) || raw <= 0) return 5000;
+  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || 1400);
+  if (!Number.isFinite(raw) || raw <= 0) return 1400;
   return Math.min(8000, Math.floor(raw));
 }
 
@@ -127,7 +125,7 @@ export function placeTextFromHtml(
     const text = scrubSourceText(decodeHtmlEntities(m[1] || ""));
     if (text.length < 40) continue;
     if (looksLikeBoilerplate(text)) continue;
-    if (lang === "te" || lang === "hi" || lang === "ta" || lang === "kn") {
+    if (lang === "te" || lang === "hi") {
       if (!hasNativeScript(text, lang) && isMostlyLatin(text) && !looksLikeLatinDateline(text)) {
         continue;
       }

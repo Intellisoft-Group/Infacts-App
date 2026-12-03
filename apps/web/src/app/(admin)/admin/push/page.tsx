@@ -53,7 +53,12 @@ export default async function PushPage() {
           { key: "title", label: "Title", required: true },
           { key: "body", label: "Message", type: "textarea", required: true },
           { key: "storyId", label: "Link to story ID (optional)", help: "Opens this story when tapped" },
-          { key: "audience", label: "Audience", default: "all", help: "all, or a district name" },
+          {
+            key: "audience",
+            label: "Audience",
+            default: "all",
+            help: "all, or loc:<locationId> for a place + towns under it",
+          },
           { key: "scheduledAt", label: "Schedule (optional)", type: "datetime" },
         ]}
         rowActions={[
@@ -61,11 +66,21 @@ export default async function PushPage() {
             label: "Send now",
             tone: "primary",
             body: { action: "send" },
-            confirm: "Send this notification to all readers now?",
-            when: { key: "status", in: ["draft"] },
+            confirm: "Send this notification now?",
+            when: { key: "status", in: ["draft", "scheduled"] },
           },
         ]}
-        filters={[{ key: "status", label: "Status", options: [{ value: "draft", label: "Draft" }, { value: "sent", label: "Sent" }] }]}
+        filters={[
+          {
+            key: "status",
+            label: "Status",
+            options: [
+              { value: "draft", label: "Draft" },
+              { value: "scheduled", label: "Scheduled" },
+              { value: "sent", label: "Sent" },
+            ],
+          },
+        ]}
       />
     </>
   );

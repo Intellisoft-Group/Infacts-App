@@ -1,4 +1,4 @@
-import { requirePage } from "@/lib/admin-guard";
+﻿import { requirePage } from "@/lib/admin-guard";
 import { PageHeader } from "@/components/admin/ui";
 import ResourceManager from "@/components/admin/ResourceManager";
 
@@ -25,7 +25,6 @@ export default async function CategoriesPage() {
           { key: "slug", label: "Slug", type: "muted" },
           { key: "nameTe", label: "తెలుగు" },
           { key: "nameHi", label: "हिन्दी" },
-          { key: "nameTa", label: "தமிழ்" },
           { key: "active", label: "Shown in app", type: "bool" },
         ]}
         fields={[
@@ -33,7 +32,6 @@ export default async function CategoriesPage() {
           { key: "nameEn", label: "English name", required: true },
           { key: "nameTe", label: "Telugu name" },
           { key: "nameHi", label: "Hindi name" },
-          { key: "nameTa", label: "Tamil name" },
           { key: "icon", label: "Icon key" },
           { key: "sortOrder", label: "Sort order", type: "number", default: 0 },
           { key: "active", label: "Active", type: "checkbox", default: true },

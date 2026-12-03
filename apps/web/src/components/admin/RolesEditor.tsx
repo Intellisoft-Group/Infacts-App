@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AREA_INFO } from "@/lib/admin-areas";
-import { call, useToast } from "./client";
+import { call, usePrompt, useToast } from "./client";
 import { PageHeader } from "./ui";
 
 export type RoleRow = {
@@ -34,7 +34,7 @@ const GROUPS: [string, string[]][] = [
 ];
 const DISTRICT_GROUPS = ["District Desk", "District Reporter", "District Viewer", "Stringer Coordinator", "Local Ads"];
 
-export function groupRoles(roles: RoleRow[]) {
+function groupRoles(roles: RoleRow[]) {
   const used = new Set<string>();
   const out: { title: string; roles: RoleRow[] }[] = [];
   for (const [title, names] of GROUPS) {
@@ -62,6 +62,7 @@ function scopeOf(name: string) {
 export default function RolesEditor({ roles, areas, canEdit, initialRole }: { roles: RoleRow[]; areas: string[]; canEdit: boolean; initialRole?: string }) {
   const router = useRouter();
   const { notify, toastNode } = useToast();
+  const { ask, promptNode } = usePrompt();
   const [state, setState] = useState<Record<string, Record<string, string>>>(() => Object.fromEntries(roles.map((r) => [r.id, { ...r.permissions }])));
   const [dirty, setDirty] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState<string | null>(null);
@@ -99,7 +100,13 @@ export default function RolesEditor({ roles, areas, canEdit, initialRole }: { ro
 
   async function duplicate() {
     if (!sel) return;
-    const name = window.prompt("Name for the custom role", `${sel.name} (custom)`);
+    const name = await ask({
+      title: "Create custom role",
+      message: "Name for the custom role",
+      defaultValue: `${sel.name} (custom)`,
+      placeholder: "Role name",
+      confirmLabel: "Create role",
+    });
     if (!name) return;
     try {
       const r = await call<{ id: string }>("POST", "/api/v1/admin/roles", { name, description: `Copy of ${sel.name}` });
@@ -259,6 +266,7 @@ export default function RolesEditor({ roles, areas, canEdit, initialRole }: { ro
           </div>
         </section>
       </div>
+      {promptNode}
       {toastNode}
     </>
   );

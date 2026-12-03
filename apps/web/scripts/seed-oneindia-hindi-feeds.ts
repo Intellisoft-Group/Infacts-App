@@ -24,14 +24,13 @@ const CATEGORIES: Array<{
   nameEn: string;
   nameTe: string;
   nameHi: string;
-  nameTa: string;
 }> = [
-  { slug: "entertainment", nameEn: "Entertainment", nameTe: "వినోదం", nameHi: "मनोरंजन", nameTa: "பொழுதுபோக்கு" },
-  { slug: "science", nameEn: "Science", nameTe: "సైన్స్", nameHi: "विज्ञान", nameTa: "அறிவியல்" },
-  { slug: "astrology", nameEn: "Astrology", nameTe: "జ్యోతిష్యం", nameHi: "ज्योतिष", nameTa: "ஜோதிடம்" },
-  { slug: "lifestyle", nameEn: "Lifestyle", nameTe: "లైఫ్‌స్టైల్", nameHi: "लाइफस्टाइल", nameTa: "லைஃப்ஸ்டைல்" },
-  { slug: "religion", nameEn: "Religion", nameTe: "మతం", nameHi: "धर्म", nameTa: "மதம்" },
-  { slug: "travel", nameEn: "Travel", nameTe: "ప్రయాణం", nameHi: "यात्रा", nameTa: "பயணம்" },
+  { slug: "entertainment", nameEn: "Entertainment", nameTe: "వినోదం", nameHi: "मनोरंजन" },
+  { slug: "science", nameEn: "Science", nameTe: "సైన్స్", nameHi: "विज्ञान" },
+  { slug: "astrology", nameEn: "Astrology", nameTe: "జ్యోతిష్యం", nameHi: "ज्योतिष" },
+  { slug: "lifestyle", nameEn: "Lifestyle", nameTe: "లైఫ్‌స్టైల్", nameHi: "लाइफस्टाइल" },
+  { slug: "religion", nameEn: "Religion", nameTe: "మతం", nameHi: "धर्म" },
+  { slug: "travel", nameEn: "Travel", nameTe: "ప్రయాణం", nameHi: "यात्रा" },
 ];
 
 const FEEDS: Array<{
@@ -86,14 +85,12 @@ async function ensureCategories() {
         nameEn: c.nameEn,
         nameTe: c.nameTe,
         nameHi: c.nameHi,
-        nameTa: c.nameTa,
       },
       create: {
         slug: c.slug,
         nameEn: c.nameEn,
         nameTe: c.nameTe,
         nameHi: c.nameHi,
-        nameTa: c.nameTa,
         sortOrder: 100,
       },
     });

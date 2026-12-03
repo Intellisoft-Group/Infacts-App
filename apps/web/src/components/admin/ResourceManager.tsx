@@ -6,14 +6,14 @@ import { publicMediaUrl } from "@/lib/media-url";
 import { adminApi, call, Modal, useToast } from "./client";
 import { Badge, fmtDate, fmtInr, fmtNum } from "./ui";
 
-export type Col = {
+type Col = {
   key: string;
   label: string;
   type?: "text" | "date" | "badge" | "bool" | "inr" | "num" | "clip" | "link" | "strong" | "muted" | "chip" | "live" | "fresh";
   /** custom cell renderer (design-specific cells) */
   render?: (row: any) => React.ReactNode;
 };
-export type Opt = { value: string; label: string };
+type Opt = { value: string; label: string };
 export type Fld = {
   key: string;
   label: string;
@@ -48,14 +48,14 @@ function fieldVisible(f: Fld, state: Record<string, any>) {
   if (f.showWhen.notIn && f.showWhen.notIn.includes(v)) return false;
   return true;
 }
-export type RowAct = {
+type RowAct = {
   label: string;
   body: Record<string, unknown>;
   confirm?: string;
   tone?: "danger" | "primary" | "success";
   when?: { key: string; in: unknown[] };
 };
-export type FilterDef = { key: string; label: string; options: Opt[] };
+type FilterDef = { key: string; label: string; options: Opt[] };
 
 function getPath(obj: any, path: string) {
   return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);

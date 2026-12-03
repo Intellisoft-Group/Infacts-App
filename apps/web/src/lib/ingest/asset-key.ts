@@ -45,9 +45,10 @@ export function slugifyPathSegment(name: string): string {
 }
 
 /**
- * Single Bunny layout (no duplicate top-level folders):
+ * Bunny layout:
  *   media/india/{national|unassigned|state/district}/yyyy/mm/dd/{ulid}.ext
- * Brand covers stay at: brand/infacts-brand-cover.webp
+ * Brand covers: brand/infacts-brand-cover.webp
+ * KYC:          kyc/{userId}/{purpose}-{ulid}.ext  (one folder per person)
  */
 export function bunnyAssetKey(now = new Date(), ext = "webp", geo?: MediaGeo | null) {
   const yyyy = now.getUTCFullYear();
@@ -67,4 +68,26 @@ export function bunnyAssetKey(now = new Date(), ext = "webp", geo?: MediaGeo | n
   if (state && district) return `media/${country}/${state}/${district}/${yyyy}/${mm}/${dd}/${file}`;
   if (state) return `media/${country}/${state}/${yyyy}/${mm}/${dd}/${file}`;
   return `media/${country}/unassigned/${yyyy}/${mm}/${dd}/${file}`;
+}
+
+/**
+ * Contributor KYC images — one folder per person under `kyc/`, never mixed.
+ * Example: kyc/clxyzabc123/kyc-front-01H….jpg
+ */
+export function bunnyKycAssetKey(opts: {
+  userId: string;
+  purpose?: string | null;
+  now?: Date;
+  ext?: string;
+}) {
+  const now = opts.now ?? new Date();
+  const cleanExt = (opts.ext || "jpg").replace(/^\./, "");
+  // Keep the raw user id as the folder name (cuid/uuid-safe); never share folders.
+  const userSeg =
+    (opts.userId || "")
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, "")
+      .slice(0, 64) || "unknown";
+  const purposeSeg = slugifyPathSegment(opts.purpose || "kyc") || "kyc";
+  return `kyc/${userSeg}/${purposeSeg}-${newUlid(now)}.${cleanExt}`;
 }

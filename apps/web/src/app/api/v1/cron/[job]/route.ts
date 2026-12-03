@@ -2,7 +2,7 @@ import { json } from "@/lib/api";
 import { ApiError, wrap } from "@/lib/http";
 import { publishDueStories, retryPendingAutoPushes } from "@/lib/stories";
 import { ingestDueFeeds, processPendingIngest } from "@/lib/ingest/pipeline";
-import { flushPendingStoryDigests } from "@/lib/notify";
+import { flushPendingStoryDigests, publishDuePushCampaigns } from "@/lib/notify";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -38,11 +38,16 @@ async function run(req: Request, ctx: { params: Promise<{ job: string }> }) {
   if (job === "publish-due") {
     const published = await publishDueStories();
     await flushPendingStoryDigests().catch(() => {});
+    const deskPushes = await publishDuePushCampaigns().catch((e) => {
+      console.error("[cron] publishDuePushCampaigns failed", e);
+      return 0;
+    });
     const pushRetry = await retryPendingAutoPushes().catch(() => 0);
     return json({
       ok: true,
       job,
       published,
+      deskPushes,
       pushRetry,
       at: new Date().toISOString(),
     });

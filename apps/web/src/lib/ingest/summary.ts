@@ -1,4 +1,4 @@
-/** Strip invisible joiners / HTML entities that leak into Telugu/Hindi/Tamil/English cards. */
+/** Strip invisible joiners / HTML entities that leak into Telugu/Hindi/English cards. */
 export function stripInvisibleChars(raw: string) {
   return raw
     // Named entities (often left undecoded in CMS HTML)
@@ -50,4 +50,66 @@ const EXCLUSIVE_TITLE_RE =
 export function looksExclusiveItem(title: string, url?: string | null) {
   const blob = `${title} ${url ?? ""}`;
   return EXCLUSIVE_TITLE_RE.test(blob);
+}
+
+/** Cheap signals of AI-slop / fabricated / non-news filler (title/body/url). */
+const FABRICATED_RE =
+  /\b(ai[\s-]?generated|chatgpt|gemini\s+wrote|made[\s-]?up|fake\s+news|entirely\s+fictional|astrology\s+prediction|daily\s+horoscope|horoscope\s+today|vastu\s+tips|generated\s+by\s+ai|this\s+is\s+not\s+real\s+news)\b|ఏఐ\s*రూపొందించిన|నకిలీ\s*వార్త|జాతకం|రాశిఫలం|नकली\s*खबर|राशिफल|ज्योतिष\s*भविष्य/i;
+
+export function looksFabricatedItem(
+  title: string,
+  body?: string | null,
+  url?: string | null,
+) {
+  const blob = `${title}\n${body ?? ""}\n${url ?? ""}`;
+  return FABRICATED_RE.test(blob);
+}
+
+/** Normalize headline for cheap cross-feed duplicate compare. */
+export function normalizeHeadlineKey(raw: string) {
+  return raw
+    .toLowerCase()
+    .normalize("NFKC")
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function headlineTokens(raw: string): Set<string> {
+  const key = normalizeHeadlineKey(raw);
+  const parts = key.split(" ").filter((t) => t.length >= 2);
+  return new Set(parts);
+}
+
+/**
+ * Same news event across outlets: high token overlap or near-identical key.
+ * Prefer skipping a second card over publishing the same story twice.
+ */
+export function isNearDuplicateHeadline(
+  candidate: string,
+  recent: string[],
+  opts?: { minJaccard?: number },
+) {
+  const minJ = opts?.minJaccard ?? 0.55;
+  const aKey = normalizeHeadlineKey(candidate);
+  if (aKey.length < 12) return false;
+  const a = headlineTokens(candidate);
+  if (a.size < 3) return false;
+
+  for (const other of recent) {
+    const bKey = normalizeHeadlineKey(other);
+    if (!bKey) continue;
+    if (aKey === bKey) return true;
+    if (aKey.includes(bKey) || bKey.includes(aKey)) {
+      const shorter = Math.min(aKey.length, bKey.length);
+      if (shorter >= 24) return true;
+    }
+    const b = headlineTokens(other);
+    if (b.size < 3) continue;
+    let inter = 0;
+    for (const t of a) if (b.has(t)) inter += 1;
+    const union = a.size + b.size - inter;
+    if (union > 0 && inter / union >= minJ) return true;
+  }
+  return false;
 }

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { levelLabel, NEWS_PLACE_HIERARCHY } from "@/lib/location-labels";
@@ -10,8 +10,6 @@ type Loc = {
   name: string;
   nameTe?: string | null;
   nameHi?: string | null;
-  nameTa?: string | null;
-  nameKn?: string | null;
   level: string;
   parentId?: string | null;
   parent?: Loc | null;
@@ -46,8 +44,6 @@ const FIELDS: Fld[] = [
   { key: "name", label: "Name", required: true },
   { key: "nameTe", label: "Telugu name" },
   { key: "nameHi", label: "Hindi name" },
-  { key: "nameTa", label: "Tamil name" },
-  { key: "nameKn", label: "Kannada name" },
   {
     key: "level",
     label: "Level",

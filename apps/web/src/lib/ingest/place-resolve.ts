@@ -30,14 +30,12 @@ type LocRow = {
   name: string;
   nameTe: string | null;
   nameHi: string | null;
-  nameTa: string | null;
-  nameKn: string | null;
   level: string;
   parentId: string | null;
 };
 
 function aliases(row: LocRow) {
-  return [row.name, row.nameTe, row.nameHi, row.nameTa, row.nameKn].filter(Boolean) as string[];
+  return [row.name, row.nameTe, row.nameHi].filter(Boolean) as string[];
 }
 
 /** NFC + lower for Indic / mixed script compare (Latin normalizePlaceKey zeroes non-ASCII). */
@@ -122,7 +120,7 @@ export async function resolvePlaceHints(input: {
 
   const locations = (await prisma.location.findMany({
     where: { level: { in: ["LOCALITY", "MANDAL", "DISTRICT", "STATE", "PINCODE"] } },
-    select: { id: true, name: true, nameTe: true, nameHi: true, nameTa: true, nameKn: true, level: true, parentId: true },
+    select: { id: true, name: true, nameTe: true, nameHi: true, level: true, parentId: true },
   })) as LocRow[];
 
   const primaryKey = primary ? normalizePlaceKey(primary) : "";

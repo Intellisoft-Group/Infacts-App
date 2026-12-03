@@ -193,20 +193,20 @@ async function main() {
   });
 
   const categories = [
-    { slug: "local", nameEn: "Local", nameTe: "స్థానికం", nameHi: "स्थानीय", nameTa: "உள்ளூர்", nameKn: "ಸ್ಥಳೀಯ" },
-    { slug: "politics", nameEn: "Politics", nameTe: "రాజకీయాలు", nameHi: "राजनीति", nameTa: "அரசியல்", nameKn: "ರಾಜಕೀಯ" },
-    { slug: "sports", nameEn: "Sports", nameTe: "క్రీడలు", nameHi: "खेल", nameTa: "விளையாட்டு", nameKn: "ಕ್ರೀಡೆ" },
-    { slug: "jobs", nameEn: "Jobs", nameTe: "ఉద్యోగాలు", nameHi: "नौकरियां", nameTa: "வேலைவாய்ப்பு", nameKn: "ಉದ್ಯೋಗ" },
-    { slug: "crime", nameEn: "Crime", nameTe: "నేరం", nameHi: "अपराध", nameTa: "குற்றம்", nameKn: "ಅಪರಾಧ" },
-    { slug: "education", nameEn: "Education", nameTe: "విద్య", nameHi: "शिक्षा", nameTa: "கல்வி", nameKn: "ಶಿಕ್ಷಣ" },
-    { slug: "health", nameEn: "Health", nameTe: "ఆరోగ్యం", nameHi: "स्वास्थ्य", nameTa: "சுகாதாரம்", nameKn: "ಆರೋಗ್ಯ" },
-    { slug: "business", nameEn: "Business", nameTe: "వ్యాపారం", nameHi: "व्यवसाय", nameTa: "வணிகம்", nameKn: "ವ್ಯಾಪಾರ" },
-    { slug: "entertainment", nameEn: "Entertainment", nameTe: "వినోదం", nameHi: "मनोरंजन", nameTa: "பொழுதுபோக்கு", nameKn: "ಮನರಂಜನೆ" },
-    { slug: "science", nameEn: "Science", nameTe: "సైన్స్", nameHi: "विज्ञान", nameTa: "அறிவியல்", nameKn: "ವಿಜ್ಞಾನ" },
-    { slug: "astrology", nameEn: "Astrology", nameTe: "జ్యోతిష్యం", nameHi: "ज्योतिष", nameTa: "ஜோதிடம்", nameKn: "ಜ್ಯೋತಿಷ್ಯ" },
-    { slug: "lifestyle", nameEn: "Lifestyle", nameTe: "లైఫ్‌స్టైల్", nameHi: "लाइफस्टाइल", nameTa: "லைஃப்ஸ்டைல்", nameKn: "ಜೀವನಶೈಲಿ" },
-    { slug: "religion", nameEn: "Religion", nameTe: "మతం", nameHi: "धर्म", nameTa: "மதம்", nameKn: "ಧರ್ಮ" },
-    { slug: "travel", nameEn: "Travel", nameTe: "ప్రయాణం", nameHi: "यात्रा", nameTa: "பயணம்", nameKn: "ಪ್ರಯಾಣ" },
+    { slug: "local", nameEn: "Local", nameTe: "స్థానికం", nameHi: "स्थानीय" },
+    { slug: "politics", nameEn: "Politics", nameTe: "రాజకీయాలు", nameHi: "राजनीति" },
+    { slug: "sports", nameEn: "Sports", nameTe: "క్రీడలు", nameHi: "खेल" },
+    { slug: "jobs", nameEn: "Jobs", nameTe: "ఉద్యోగాలు", nameHi: "नौकरियां" },
+    { slug: "crime", nameEn: "Crime", nameTe: "నేరం", nameHi: "अपराध" },
+    { slug: "education", nameEn: "Education", nameTe: "విద్య", nameHi: "शिक्षा" },
+    { slug: "health", nameEn: "Health", nameTe: "ఆరోగ్యం", nameHi: "स्वास्थ्य" },
+    { slug: "business", nameEn: "Business", nameTe: "వ్యాపారం", nameHi: "व्यवसाय" },
+    { slug: "entertainment", nameEn: "Entertainment", nameTe: "వినోదం", nameHi: "मनोरंजन" },
+    { slug: "science", nameEn: "Science", nameTe: "సైన్స్", nameHi: "विज्ञान" },
+    { slug: "astrology", nameEn: "Astrology", nameTe: "జ్యోతిష్యం", nameHi: "ज्योतिष" },
+    { slug: "lifestyle", nameEn: "Lifestyle", nameTe: "లైఫ్‌స్టైల్", nameHi: "लाइफस्टाइल" },
+    { slug: "religion", nameEn: "Religion", nameTe: "మతం", nameHi: "धर्म" },
+    { slug: "travel", nameEn: "Travel", nameTe: "ప్రయాణం", nameHi: "यात्रा" },
   ];
 
   for (const [i, c] of categories.entries()) {

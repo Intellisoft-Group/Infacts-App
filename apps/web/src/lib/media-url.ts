@@ -30,8 +30,10 @@ export function publicMediaUrl(url: string | null | undefined): string | null {
 
   if (trimmed.startsWith("/")) return `${desk}${trimmed}`;
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  // Bare object key (media/india/... or india/...)
-  const key = trimmed.replace(/^\/+/, "").replace(/^media\//, "");
-  // Prefer CDN for bare keys; local desk /media for relative-only fallbacks is rare
+  // Bare object key — keep top-level folders (media/, kyc/, brand/) intact.
+  const key = trimmed.replace(/^\/+/, "");
+  if (key.startsWith("kyc/") || key.startsWith("brand/") || key.startsWith("media/")) {
+    return `${cdn}/${key}`;
+  }
   return `${cdn}/media/${key}`;
 }

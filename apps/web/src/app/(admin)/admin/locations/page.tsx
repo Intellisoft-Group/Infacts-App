@@ -11,7 +11,7 @@ export default async function LocationsPage() {
     <>
       <PageHeader
         title="Locations"
-        subtitle={`${NEWS_PLACE_HIERARCHY}. Story languages (English / Telugu / Hindi / Tamil) are edited on each post — not here.`}
+        subtitle={`${NEWS_PLACE_HIERARCHY}. Story languages (English / Telugu / Hindi) are edited on each post — not here.`}
       />
       <LocationsTree canEdit={canEdit} />
     </>

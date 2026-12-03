@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { STAFF_LOGIN_PATH } from "@/lib/staff-paths";
 
-export const API = "/api/v1";
+const API = "/api/v1";
 
 function readCsrfCookie() {
   if (typeof document === "undefined") return "";
@@ -85,4 +85,147 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       </div>
     </div>
   );
+}
+
+export type PromptOptions = {
+  title: string;
+  message?: string;
+  placeholder?: string;
+  defaultValue?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  tone?: "primary" | "danger";
+  multiline?: boolean;
+  inputType?: "text" | "password";
+  minLength?: number;
+};
+
+type PromptState = PromptOptions & {
+  resolve: (value: string | null) => void;
+};
+
+function PromptDialog({
+  state,
+  onClose,
+}: {
+  state: PromptState;
+  onClose: (value: string | null) => void;
+}) {
+  const [value, setValue] = useState(state.defaultValue ?? "");
+  const fieldRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const min = state.minLength ?? 1;
+  const trimmed = value.trim();
+  const canSubmit = trimmed.length >= min;
+
+  useEffect(() => {
+    document.body.classList.add("modal-open");
+    const t = window.setTimeout(() => fieldRef.current?.focus(), 30);
+    const h = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose(null);
+    };
+    window.addEventListener("keydown", h);
+    return () => {
+      window.clearTimeout(t);
+      document.body.classList.remove("modal-open");
+      window.removeEventListener("keydown", h);
+    };
+  }, [onClose]);
+
+  function submit() {
+    if (!canSubmit) return;
+    onClose(trimmed);
+  }
+
+  const fieldLabel = state.multiline
+    ? "Reason"
+    : state.inputType === "password"
+      ? "Password"
+      : "Name";
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose(null)}>
+      <div
+        className="modal prompt"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="desk-prompt-title"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <h2 id="desk-prompt-title">{state.title}</h2>
+        {state.message ? <p className="prompt-message">{state.message}</p> : null}
+        <label className="prompt-field">
+          <span className="label">{fieldLabel}</span>
+          {state.multiline ? (
+            <textarea
+              ref={(el) => {
+                fieldRef.current = el;
+              }}
+              className="textarea"
+              rows={3}
+              value={value}
+              placeholder={state.placeholder}
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  submit();
+                }
+              }}
+            />
+          ) : (
+            <input
+              ref={(el) => {
+                fieldRef.current = el;
+              }}
+              className="input"
+              type={state.inputType ?? "text"}
+              value={value}
+              placeholder={state.placeholder}
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  submit();
+                }
+              }}
+            />
+          )}
+          {state.minLength && state.minLength > 1 ? (
+            <span className="prompt-hint">At least {state.minLength} characters</span>
+          ) : null}
+        </label>
+        <div className="prompt-actions">
+          <button type="button" className="btn" onClick={() => onClose(null)}>
+            {state.cancelLabel ?? "Cancel"}
+          </button>
+          <button
+            type="button"
+            className={`btn ${state.tone === "danger" ? "danger" : "primary"}`}
+            disabled={!canSubmit}
+            onClick={submit}
+          >
+            {state.confirmLabel ?? "Continue"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Branded Desk replacement for window.prompt — render `promptNode` once in the tree. */
+export function usePrompt() {
+  const [state, setState] = useState<PromptState | null>(null);
+  const ask = useCallback((opts: PromptOptions) => {
+    return new Promise<string | null>((resolve) => {
+      setState({ ...opts, resolve });
+    });
+  }, []);
+  const close = useCallback((value: string | null) => {
+    setState((cur) => {
+      cur?.resolve(value);
+      return null;
+    });
+  }, []);
+  const promptNode = state ? <PromptDialog state={state} onClose={close} /> : null;
+  return { ask, promptNode };
 }

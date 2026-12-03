@@ -31,7 +31,6 @@ async function ensureLocalCategory() {
       nameEn: "Local",
       nameTe: "స్థానికం",
       nameHi: "स्थानीय",
-      nameTa: "உள்ளூர்",
       sortOrder: 10,
     },
   });

@@ -20,11 +20,16 @@ function storyPhotoUrl(
 
 export const GET = wrap(async (req) => {
   const user = await requireUser(req);
-  const rows = await prisma.notification.findMany({
-    where: { userId: user.id },
-    orderBy: { createdAt: "desc" },
-    take: 60,
-  });
+  const [rows, unreadTotal] = await Promise.all([
+    prisma.notification.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: "desc" },
+      take: 60,
+    }),
+    prisma.notification.count({
+      where: { userId: user.id, read: false },
+    }),
+  ]);
 
   const storyIds = [
     ...new Set(
@@ -71,6 +76,9 @@ export const GET = wrap(async (req) => {
         createdAt: n.createdAt,
       };
     }),
+    /** Unread in this page (legacy). */
     unread: rows.filter((n) => !n.read).length,
+    /** True unread total across all notifications. */
+    unreadTotal,
   });
 });

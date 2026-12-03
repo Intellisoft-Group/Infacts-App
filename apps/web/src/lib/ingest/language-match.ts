@@ -1,17 +1,15 @@
 /**
- * Keep language-native RSS clean: te/hi/ta/kn feeds must use that script.
- * OneIndia often puts English meta descriptions on Telugu/Hindi/Tamil feeds —
+ * Keep language-native RSS clean: te/hi feeds must use that script.
+ * OneIndia often puts English meta descriptions on Indic feeds —
  * those blurbs must not become the Infacts card body.
  */
 
-const INDIC_CODES = new Set(["te", "hi", "ta", "kn"]);
+const INDIC_CODES = new Set(["te", "hi"]);
 
 export function hasNativeScript(text: string, lang: string) {
   const code = (lang || "").toLowerCase();
   if (code === "te") return /[\u0C00-\u0C7F]/.test(text);
   if (code === "hi") return /[\u0900-\u097F]/.test(text);
-  if (code === "ta") return /[\u0B80-\u0BFF]/.test(text);
-  if (code === "kn") return /[\u0C80-\u0CFF]/.test(text);
   return false;
 }
 
