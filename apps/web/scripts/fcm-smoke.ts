@@ -1,5 +1,6 @@
 /**
  * Prove FCM works on this host (Admin SDK + registered tokens).
+ * Includes guest Reader tokens (story digests do too; Desk broadcast does not).
  *
  *   cd apps/web && npx tsx scripts/fcm-smoke.ts
  */
@@ -7,7 +8,7 @@ import { existsSync, readFileSync } from "fs";
 import { resolve } from "path";
 import { PrismaClient } from "@prisma/client";
 import { loadEnvFile } from "../src/lib/load-env";
-import { broadcast, fcmConfigured } from "../src/lib/notify";
+import { fcmConfigured, sendFcmToTokens } from "../src/lib/notify";
 
 loadEnvFile();
 
@@ -41,9 +42,22 @@ async function main() {
     }
   }
 
-  const tokenCount = await prisma.fcmToken.count();
-  const byPlatform = await prisma.fcmToken.groupBy({ by: ["platform"], _count: true });
-  console.log(`[fcm-smoke] tokens=${tokenCount}`, byPlatform);
+  const rows = await prisma.fcmToken.findMany({
+    orderBy: { updatedAt: "desc" },
+    take: 50,
+    select: {
+      token: true,
+      platform: true,
+      activeOnFeedAt: true,
+      user: { select: { id: true, guest: true, kind: true, language: true } },
+    },
+  });
+  console.log(`[fcm-smoke] tokens=${rows.length}`);
+  for (const r of rows.slice(0, 10)) {
+    console.log(
+      `[fcm-smoke] token platform=${r.platform} guest=${r.user?.guest} kind=${r.user?.kind} lang=${r.user?.language} activeOnFeedAt=${r.activeOnFeedAt?.toISOString() ?? "null"}`,
+    );
+  }
 
   if (!fcmConfigured()) {
     console.error(
@@ -51,20 +65,23 @@ async function main() {
     );
     process.exit(1);
   }
-  if (tokenCount === 0) {
+  if (rows.length === 0) {
     console.error(
       "[fcm-smoke] FAIL — no FcmToken rows. Install Reader APK, open app, allow notifications.",
     );
     process.exit(1);
   }
 
+  // Clear presence so this smoke is not confused with story appForegroundSkipped.
+  await prisma.fcmToken.updateMany({ data: { activeOnFeedAt: null } });
+  console.log("[fcm-smoke] cleared activeOnFeedAt on all tokens — lock/background the phone now");
+
   const title = `Infacts FCM smoke ${new Date().toISOString().slice(11, 19)}`;
-  const result = await broadcast({
-    kind: "STORY",
+  const tokens = [...new Set(rows.map((r) => r.token).filter(Boolean))];
+  const result = await sendFcmToTokens(tokens, {
     title,
-    body: "If you see this, push delivery works.",
+    // Title-only tray (matches product); body omitted.
     data: { smoke: "1" },
-    limit: Math.min(tokenCount, 50),
   });
   console.log(
     `[fcm-smoke] attempted=${result.attempted} success=${result.success} skipped=${result.skipped} pruned=${result.pruned}`,
@@ -75,7 +92,7 @@ async function main() {
     );
     process.exit(1);
   }
-  console.log(`[fcm-smoke] OK — delivered test "${title}" to ${result.success} device(s). Check the phone.`);
+  console.log(`[fcm-smoke] OK — delivered test "${title}" to ${result.success} device(s). Check the phone tray.`);
 }
 
 main()

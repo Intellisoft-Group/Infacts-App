@@ -192,7 +192,7 @@ function absolutePushImage(...candidates: Array<string | null | undefined>): str
 }
 
 /** FCM HTTP v1 via Admin SDK JSON. Falls back to legacy FCM_SERVER_KEY if present. */
-async function sendFcmToTokens(tokens: string[], payload: PushPayload): Promise<FcmSendResult> {
+export async function sendFcmToTokens(tokens: string[], payload: PushPayload): Promise<FcmSendResult> {
   const unique = [...new Set(tokens.filter(Boolean))];
   if (unique.length === 0) {
     return { attempted: 0, success: 0, pruned: 0, skipped: false };
