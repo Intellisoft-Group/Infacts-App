@@ -43,7 +43,7 @@ async function main() {
   }
 
   const rows = await prisma.fcmToken.findMany({
-    orderBy: { updatedAt: "desc" },
+    orderBy: { createdAt: "desc" },
     take: 50,
     select: {
       token: true,
