@@ -93,6 +93,9 @@ export default function StoryCard({ item }: { item: StoryCardItem }) {
       <div className="scard-hero">
         <DelayedHeroImg src={item.heroUrl} tint={item.tint} />
         <div className="scard-hero-fade" aria-hidden="true" />
+        {item.chip ? (
+          <span className={`scard-chip top${item.breaking ? " breaking" : ""}`}>{item.chip}</span>
+        ) : null}
         <div className="scard-hero-meta">
           <div className="scard-hero-author">
             <span className="scard-ini light">{item.initial}</span>

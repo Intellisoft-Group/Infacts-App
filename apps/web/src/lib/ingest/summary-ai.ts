@@ -8,7 +8,12 @@ import {
   MAX_CARD_WORDS,
 } from "../card-budget";
 import { isNativeCard } from "./language-match";
-import { repairIndicOrthography, scrubSourceText } from "./summary";
+import {
+  clipLeadToWordBudget,
+  repairIndicOrthography,
+  scrubSourceText,
+  stripMixedScriptClutter,
+} from "./summary";
 
 export type PunchySummary = {
   headline: string;
@@ -63,16 +68,17 @@ const OUTCOME_CUE =
 const SYSTEM_PROMPT =
   `Infacts short-news card. Reply ONLY JSON: ` +
   `{"headline":"...","body":"...","places":["..."],"primaryPlace":"...","national":false,"fabricated":false}. ` +
-  `Language = user Lang only (native script when that language uses one). ` +
+  `Language = user Lang only — pure native script and natural journalistic grammar with proper word spacing. ` +
   `Facts only from Article — never invent people, quotes, numbers, places, or outcomes. ` +
-  `Spelling: headline and body must use accurate native orthography and proper word boundaries in that script. ` +
-  `If Article has broken spaces inside words or detached vowel signs, merge and spell correctly — never emit mid-word spaces in Indic. ` +
-  `headline: punchy who/what (+ where if known); one clause; at least 6 words / ~40-85 graphemes; keep "Topic: rest" colons; no SEO/outlet name. ` +
-  `Never return a 1-3 word headline or stub title. Do not worry about headline ending punctuation. ` +
+  `Spelling: accurate native orthography. Fix mid-word breaks / detached vowel signs only; never delete spaces between real words; never fuse a whole phrase into one token. ` +
+  `No English outlet prefixes (MP News:, City:) or parenthetical English tags ((PM Modi)) inside Telugu/Hindi cards. ` +
+  `Never output trailing "..." or ellipsis cutoffs anywhere. ` +
+  `headline: punchy who/what (+ where if known); one clause; at least 6 words / ~40-85 graphemes; no Topic:/Category:/SEO/outlet labels. ` +
+  `Never return a 1-3 word headline or stub title. Do not force headline ending punctuation. ` +
   `body: meaningful summary — at least 12 words; sentence (1) who/what/where/when, (2) concrete outcome (number, verdict, action). ` +
   `Never restate or open the body with the headline — add detail the headline does not already say. ` +
   `Never return a 1-3 word body. Prefer exact names/numbers from Article; one full outcome sentence beats two incomplete. ` +
-  `Body end each sentence with . (English/Telugu) or । (Hindi only); never "..." or hanging clauses. ` +
+  `Every body sentence must end complete with a finite verb + . (English/Telugu) or । (Hindi only); if over budget, drop the last incomplete sentence — never mid-word or mid-verb. ` +
   `headline+body ${CARD_TARGET_GRAPHEMES_MIN}-${MAX_CARD_GRAPHEMES} graphemes (aim ~${CARD_TARGET_GRAPHEMES_AIM}); never over ${MAX_CARD_GRAPHEMES}. ` +
   `places: 0-3, most-specific first; prefer exact Places spellings. ` +
   `primaryPlace: main place (locality>mandal>district>state); if a Places name appears in Title/Article, use that exact most-specific one. ` +
@@ -90,7 +96,9 @@ function packExcerpt(
   candidates: string[],
   title = "",
 ): string {
-  const text = scrubSourceText(body || "").replace(/\s+/g, " ").trim();
+  const text = clipLeadToWordBudget(
+    scrubSourceText(body || "").replace(/\s+/g, " ").trim(),
+  );
   if (!text) return "";
   if (text.length <= cap) return text;
 
@@ -409,10 +417,14 @@ async function summarizeWithSarvam(input: {
       const choice = json.choices?.[0];
       const content = (choice?.message?.content || "").trim();
       const parsed = extractJsonObject(content);
-      const rawHeadline = repairIndicOrthography(
-        scrubSourceText(parsed?.headline || ""),
+      const rawHeadline = stripMixedScriptClutter(
+        repairIndicOrthography(scrubSourceText(parsed?.headline || "")),
+        lang,
       ).slice(0, 120);
-      const rawBody = repairIndicOrthography(scrubSourceText(parsed?.body || ""));
+      const rawBody = stripMixedScriptClutter(
+        repairIndicOrthography(scrubSourceText(parsed?.body || "")),
+        lang,
+      );
       if (!rawHeadline || !rawBody) {
         const finish = choice?.finish_reason || "?";
         const hadReasoning = Boolean(choice?.message?.reasoning_content);

@@ -1856,27 +1856,39 @@ table.tbl {
    Editor (AdminEditor)
    ========================================================================== */
 .editor-grid {
-  display: flex;
-  flex-wrap: wrap;
+  /* Grid keeps the phone preview visible — flex wrap used to clip it off-screen. */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
   gap: 20px;
-  align-items: flex-start;
+  align-items: start;
 }
 .editor-main {
-  flex: 3 1 520px;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 .editor-side {
-  flex: 1 1 340px;
-  min-width: 0;
+  width: 340px;
+  max-width: 100%;
+  justify-self: end;
   display: flex;
   flex-direction: column;
   gap: 10px;
   align-items: center;
   position: sticky;
   top: 20px;
+}
+@media (max-width: 1100px) {
+  .editor-grid {
+    grid-template-columns: 1fr;
+  }
+  .editor-side {
+    width: 100%;
+    justify-self: stretch;
+    position: static;
+    order: -1; /* preview above the form on narrow desks */
+  }
 }
 .eyebrow {
   font-size: 13px;
@@ -1977,7 +1989,7 @@ table.tbl {
   left: 0;
   top: 0;
   width: 390px;
-  height: 740px;
+  height: 700px;
   transform: scale(0.8);
   transform-origin: top left;
 }

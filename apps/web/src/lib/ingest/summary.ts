@@ -52,57 +52,94 @@ export function decodeHtmlEntities(raw: string) {
     });
 }
 
-function isIndicToken(w: string) {
-  return /^[\u0900-\u0D7F\p{Mn}\p{Mc}]+$/u.test(w);
-}
-
-/** True for syllable fragments like గు / క — not full words like వార్త. */
-function isShortIndicFragment(w: string) {
-  // Code points: consonant+matra is typically 2; real words are longer.
-  return [...w].length <= 2;
-}
-
 /**
- * Fix Indic mid-word spaces from CMS span wrappers / broken OCR.
- * - Drop space before dependent vowel / mark (Mn/Mc) after Indic letter.
- * - Within a run of Indic tokens, if any fragment is ≤2 code points, join the whole run
- *   (e.g. దివ్యాం గు లకు → దివ్యాంగులకు). Leave normal multi-word Indic alone.
+ * Fix detached Indic vowel/marks without deleting legitimate word spaces.
+ * Mid-word span breaks are already handled by stripping inline tags to "".
+ * Do NOT join adjacent Indic words — that squashed cards (మోదీకుసమావేశం).
  */
 export function repairIndicOrthography(raw: string) {
   let t = raw.normalize("NFC");
-  // Space before matra / virama / anusvara etc.
+  // Space before dependent vowel / virama / anusvara etc. after an Indic letter.
   t = t.replace(/([\u0900-\u0D7F])\s+([\p{Mn}\p{Mc}])/gu, "$1$2");
+  // Normalize whitespace only — never delete spaces between words.
+  return t.replace(/\s+/g, " ").trim();
+}
 
-  const parts = t.split(/(\s+)/);
-  const out: string[] = [];
-  let i = 0;
-  while (i < parts.length) {
-    const part = parts[i]!;
-    if (/^\s+$/.test(part) || !isIndicToken(part)) {
-      out.push(part);
-      i += 1;
-      continue;
+/** Drop Topic:/Category:/dateline/read-time/`...` clutter from leads. */
+export function stripLeadMetadata(raw: string) {
+  let t = raw.replace(/\s+/g, " ").trim();
+  // Trailing ellipsis junk
+  t = t.replace(/(?:\s*\.{3}|\s*…)+\s*$/u, "").trim();
+  t = t.replace(/…+/gu, "").replace(/\.{3,}/g, " ").replace(/\s+/g, " ").trim();
+  // Leading labels (optionally one short English value token before the story)
+  t = t.replace(
+    /^(?:topic|category|section|tags?|published|updated|reading\s*time|read\s*time)\s*:\s*(?:[A-Za-z][\w&/-]{0,24}\s+)?/i,
+    "",
+  );
+  // "MP News:" / "City Name:" Latin dateline prefix (keep rest)
+  t = t.replace(/^[A-Za-z][A-Za-z0-9 .&'-]{1,40}\s*:\s+/, "");
+  // Reading-time crumbs anywhere in the lead
+  t = t.replace(/\b\d{1,2}\s*(?:min|mins|minutes|hr|hrs)\s*read\b/gi, " ");
+  // Leading date / time crumbs
+  t = t.replace(
+    /^(?:\d{1,2}[:/.-]\d{1,2}(?:[:/.-]\d{2,4})?)\s*[-–—:]?\s*/i,
+    "",
+  );
+  return t.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * For te/hi cards: strip Latin outlet prefixes and parenthetical English tags
+ * like "MP News:" or "(PM Modi)" that clutter native script.
+ */
+export function stripMixedScriptClutter(text: string, lang?: string | null) {
+  const code = (lang || "").toLowerCase();
+  let t = text.replace(/\s+/g, " ").trim();
+  // Ellipsis cutoffs → drop (never leave "...")
+  t = t.replace(/…+/gu, "").replace(/\.{3,}/g, "").replace(/\s+/g, " ").trim();
+  if (code !== "te" && code !== "hi") return t;
+
+  t = t.replace(/^[A-Za-z][A-Za-z0-9 .&'-]{1,40}\s*:\s+/, "");
+  // Parenthetical Latin-only asides
+  t = t.replace(/\(\s*[A-Za-z][A-Za-z0-9 .,'&-]{1,40}\s*\)/g, " ");
+  // Latin crumbs between Indic (keep spaces)
+  t = t.replace(/([\u0900-\u0D7F\p{Mn}\p{Mc}])\s*[A-Za-z]{2,24}\s*(?=[\u0900-\u0D7F])/gu, "$1 ");
+  return t.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * After metadata strip: keep ~150–250 words, cut at a sentence boundary when possible.
+ * Preserves word spaces; never mid-word chop.
+ */
+export function clipLeadToWordBudget(
+  raw: string,
+  opts?: { minWords?: number; maxWords?: number },
+) {
+  const minWords = opts?.minWords ?? 150;
+  const maxWords = opts?.maxWords ?? 250;
+  const t = stripLeadMetadata(raw.replace(/\s+/g, " ").trim());
+  if (!t) return "";
+  const words = t.split(/\s+/).filter(Boolean);
+  if (words.length <= maxWords) return t;
+
+  const hard = words.slice(0, maxWords).join(" ");
+  // Prefer last strong stop inside the window (and at/after minWords).
+  const stopRe = /[.!?।॥۔。！？]/gu;
+  let best = -1;
+  let m: RegExpExecArray | null;
+  while ((m = stopRe.exec(hard)) !== null) {
+    const prefix = hard.slice(0, m.index + 1);
+    if (prefix.split(/\s+/).filter(Boolean).length >= Math.min(minWords, maxWords)) {
+      best = m.index;
     }
-    // Collect a run of Indic tokens (words + the spaces between them).
-    const runWords: string[] = [part];
-    let j = i + 1;
-    while (j + 1 < parts.length && /^\s+$/.test(parts[j]!) && isIndicToken(parts[j + 1]!)) {
-      runWords.push(parts[j + 1]!);
-      j += 2;
-    }
-    const hasShort = runWords.some((w) => isShortIndicFragment(w));
-    if (hasShort && runWords.length > 1) {
-      out.push(runWords.join(""));
-    } else {
-      // Re-emit words with original single spaces.
-      for (let k = 0; k < runWords.length; k++) {
-        if (k > 0) out.push(" ");
-        out.push(runWords[k]!);
-      }
-    }
-    i = j;
   }
-  return out.join("").replace(/\s+/g, " ").trim();
+  if (best >= 0) {
+    let end = best + 1;
+    while (end < hard.length && /["'”’»)\]\}]/.test(hard[end]!)) end += 1;
+    return hard.slice(0, end).trim();
+  }
+  // No sentence stop — cut on last space (already word-aligned).
+  return hard.trim();
 }
 
 const BLOCK_TAG_RE =
@@ -139,9 +176,11 @@ export function scrubSourceText(raw: string) {
   ];
   for (const re of cutPatterns) t = t.replace(re, " ");
 
-  // 5) Normalize whitespace for card text, then repair Indic orthography.
+  // 5) Whitespace normalize (never delete word spaces), metadata, Indic crumb glue only.
   t = t.replace(/\s+/g, " ").trim();
-  return repairIndicOrthography(t).replace(/\s+/g, " ").trim();
+  t = stripLeadMetadata(t);
+  t = repairIndicOrthography(t);
+  return t.replace(/\s+/g, " ").trim();
 }
 
 /** Title/URL markers that look like columnist / sponsored / exclusive partner copy. */

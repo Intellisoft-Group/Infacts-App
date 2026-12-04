@@ -214,20 +214,47 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
     }
   }
 
-  const preview = useMemo(
-    () => ({
+  const preview = useMemo(() => {
+    const formatLabel = FORMAT_LABEL[f.format] ?? "Sponsored";
+    const ctaDefault =
+      f.format === "LEAD_FORM"
+        ? "Submit"
+        : f.format === "LOCAL_BUSINESS"
+          ? "Call now"
+          : f.format === "VIDEO"
+            ? "Watch"
+            : "Learn more";
+    const bodyFallback =
+      f.format === "VIDEO" && f.videoUrl
+        ? "Video ad — poster shows in feed; tap opens playback."
+        : f.format === "CAROUSEL"
+          ? `Carousel · ${tiles.filter((t) => t.title.trim()).length || 2} tiles in feed.`
+          : "Add a short description. Keep it to a couple of lines.";
+    return {
       chip: "Sponsored",
       initial: (adv?.name ?? f.name ?? "A").trim().charAt(0).toUpperCase() || "A",
       source: adv?.name ?? "Your advertiser",
-      time: FORMAT_LABEL[f.format] ?? "Sponsored",
+      time: formatLabel,
       title: f.headline || "Your headline appears here",
-      body: f.body || "Add a short description. Keep it to a couple of lines.",
+      body: f.body || bodyFallback,
       heroUrl: f.imageUrl || null,
       tint: pick.tint,
-      cta: f.ctaLabel || "Learn more",
-    }),
-    [adv, f.name, f.headline, f.body, f.imageUrl, f.ctaLabel, f.format, pick.tint]
-  );
+      cta: f.ctaLabel.trim() || ctaDefault,
+      readHref: f.ctaUrl.trim() || undefined,
+    };
+  }, [
+    adv,
+    f.name,
+    f.headline,
+    f.body,
+    f.imageUrl,
+    f.ctaLabel,
+    f.ctaUrl,
+    f.format,
+    f.videoUrl,
+    pick.tint,
+    tiles,
+  ]);
 
   return (
     <>
@@ -467,8 +494,10 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
           </div>
         </section>
 
-        <aside className="editor-side" style={{ alignItems: "center" }}>
-          <span style={{ alignSelf: "stretch", fontSize: 13, fontWeight: 700, letterSpacing: "0.05em", color: "var(--grey-600)" }}>PREVIEW IN FEED</span>
+        <aside className="editor-side" aria-label="Live feed preview">
+          <span className="eyebrow" style={{ alignSelf: "stretch" }}>
+            LIVE FEED PREVIEW
+          </span>
           <div className="phone">
             <div className="phone-screen">
               <div className="phone-scale">
@@ -476,7 +505,9 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
               </div>
             </div>
           </div>
-          <span style={{ fontSize: 12.5, color: "var(--grey-600)", textAlign: "center" }}>Shows after every {every}th card.</span>
+          <span style={{ fontSize: 12.5, color: "var(--grey-600)", textAlign: "center", maxWidth: 300 }}>
+            Updates as you type · {FORMAT_LABEL[f.format] ?? "Ad"} · after every {every}th card
+          </span>
         </aside>
       </div>
       {toastNode}

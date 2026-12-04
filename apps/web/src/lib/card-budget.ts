@@ -1,4 +1,5 @@
 import { wordCount } from "./api";
+import { stripMixedScriptClutter } from "./ingest/summary";
 
 /** Soft whitespace-word ceiling (spaces not counted). Graphemes are the hard rule. */
 export const MAX_CARD_WORDS = 70;
@@ -292,6 +293,11 @@ export function ensureBodyMark(body: string, lang?: string | null): string {
     start = end;
     if (parts.length >= 2) break;
   }
+  // Seal a trailing clause left after ellipsis strip / missing final stop.
+  if (parts.length < 2 && start < b.length) {
+    const rest = stripTrailJunk(b.slice(start)).replace(/[;!?।॥.]+$/u, "").trim();
+    if (rest) parts.push(`${rest}${closer}`);
+  }
   if (parts.length === 0) {
     const core = stripTrailJunk(b).replace(/[;!?।॥.]+$/u, "").trim();
     return core ? `${core}${closer}` : "";
@@ -335,7 +341,15 @@ export function tidyTruncatedBody(body: string): string {
 
   if (!endsWithSentenceStop(core) && !/;["'”’»)\]\}]*$/u.test(core)) {
     const last = lastSentenceEndIndex(core);
-    if (last >= 0) core = core.slice(0, extendPastClosing(core, last)).trim();
+    if (last >= 0) {
+      const end = extendPastClosing(core, last);
+      const rest = core.slice(end).trim();
+      // Drop tiny truncated stubs only. Keep a real trailing clause so
+      // ensureBodyMark can seal it (ellipsis strip often removes the final stop).
+      if (wordsOf(rest).length < 2 || graphemeLength(rest) < 8) {
+        core = core.slice(0, end).trim();
+      }
+    }
   }
 
   const ends = sentenceEndIndices(core);
@@ -348,7 +362,13 @@ export function tidyTruncatedBody(body: string): string {
 
   if (ends.length <= 2) {
     const keepThrough = ends[ends.length - 1]!;
-    return core.slice(0, extendPastClosing(core, keepThrough)).trim();
+    const cut = extendPastClosing(core, keepThrough);
+    const rest = core.slice(cut).trim();
+    // Preserve a real trailing clause missing only its final stop (post-ellipsis).
+    if (rest && wordsOf(rest).length >= 2 && graphemeLength(rest) >= 8) {
+      return core.trim();
+    }
+    return core.slice(0, cut).trim();
   }
 
   // More than 2 sentences — keep best pair (prefer first + highest-scoring later).
@@ -416,9 +436,12 @@ export function fitCardEdition(
   const maxGraphemes = opts?.maxGraphemes ?? MAX_CARD_GRAPHEMES;
   const lang = opts?.language ?? null;
 
+  // Drop ellipsis / Latin outlet clutter before budgeting; preserve word spaces.
   // Headline: first meaning stop only (. ! ? ; Indic) — never cut on ':'. No forced closer.
-  let h = firstSentence(headline.trim().replace(/\s+/g, " "));
-  let b = body.trim().replace(/\s+/g, " ");
+  let h = firstSentence(
+    stripMixedScriptClutter(headline.trim().replace(/\s+/g, " "), lang),
+  );
+  let b = stripMixedScriptClutter(body.trim().replace(/\s+/g, " "), lang);
 
   const maxHeadWords = Math.min(14, Math.max(4, Math.floor(maxWords * 0.25)));
   if (wordsOf(h).length > maxHeadWords) {
