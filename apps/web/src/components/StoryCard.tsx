@@ -80,13 +80,21 @@ function softBreakLongTokens(text: string, maxRun = 10, every = 6) {
 }
 
 /** Desk live preview — matches Flutter FeedCard (Card.dc.html). */
-export default function StoryCard({ item }: { item: StoryCardItem }) {
+export default function StoryCard({
+  item,
+  /** News cards use grapheme fit; ads pass false so short sponsored copy is not mangled. */
+  fitBody = true,
+}: {
+  item: StoryCardItem;
+  fitBody?: boolean;
+}) {
   const placeLabel = item.breaking ? "BREAKING" : placeOnly(item.location);
   const readHref = (item.readHref || "").trim();
   const showRead = Boolean(readHref || item.cta);
   const dateLabel = item.dateLabel || "";
   const title = softBreakLongTokens(item.title, 8, 5);
-  const body = softBreakLongTokens(fitCardBodyDisplay(item.title, item.body));
+  const rawBody = fitBody ? fitCardBodyDisplay(item.title, item.body, { language: item.lang }) : item.body;
+  const body = softBreakLongTokens(rawBody);
 
   return (
     <article className="scard" lang={item.lang}>

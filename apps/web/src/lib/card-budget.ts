@@ -1,5 +1,5 @@
 import { wordCount } from "./api";
-import { stripMixedScriptClutter } from "./ingest/summary";
+import { isFalseSentenceDot, stripMixedScriptClutter } from "./ingest/summary";
 
 /** Soft whitespace-word ceiling (spaces not counted). Graphemes are the hard rule. */
 export const MAX_CARD_WORDS = 70;
@@ -80,20 +80,23 @@ function trimWords(text: string, limit: number, ellipsis = false) {
   return joined;
 }
 
-function stopIndices(text: string, re: RegExp): number[] {
+function stopIndices(text: string, re: RegExp, decimalSafe = false): number[] {
   const ends: number[] = [];
   const r = new RegExp(re.source, re.flags);
   let m: RegExpExecArray | null;
-  while ((m = r.exec(text)) !== null) ends.push(m.index);
+  while ((m = r.exec(text)) !== null) {
+    if (decimalSafe && m[0] === "." && isFalseSentenceDot(text, m.index)) continue;
+    ends.push(m.index);
+  }
   return ends;
 }
 
 function sentenceEndIndices(text: string): number[] {
-  return stopIndices(text, STRONG_STOP_RE);
+  return stopIndices(text, STRONG_STOP_RE, true);
 }
 
 function headlineCutIndices(text: string): number[] {
-  return stopIndices(text, HEADLINE_CUT_STOP_RE);
+  return stopIndices(text, HEADLINE_CUT_STOP_RE, true);
 }
 
 function lastSentenceEndIndex(text: string): number {
@@ -125,16 +128,23 @@ export function defaultCloser(lang?: string | null): "." | "।" {
   return (lang || "").toLowerCase() === "hi" ? "।" : ".";
 }
 
-/** Collapse doubles / space-before-punct; strip ellipsis junk. */
+/** Collapse doubles / space-before-punct; strip ellipsis junk. Never split decimals (3.5). */
 export function normalizeInternalPunct(text: string): string {
   let t = text.replace(/\s+/g, " ").trim();
   if (!t) return t;
   t = t.replace(/…+/gu, "").replace(/\.{3,}/g, "");
   t = t.replace(/\s+([.!?;,।॥])/gu, "$1");
+  // Undo space inserted inside decimals / amounts: "3. 5" → "3.5"
+  t = t.replace(/(\d)\.\s+(\d)/g, "$1.$2");
   t = t.replace(/([.।]){2,}/gu, "$1");
   t = t.replace(/([!?]){2,}/gu, "$1");
   t = t.replace(/([.!?।॥])\s*([.!?।॥])/gu, "$1");
-  t = t.replace(/([.!?।॥;])([^\s"'”’»)\]\}])/gu, "$1 $2");
+  // Space after sentence punct — but not after decimal/abbrev dots.
+  t = t.replace(/([.!?।॥;])([^\s"'”’»)\]\}])/gu, (full, punct: string, next: string, offset: number, whole: string) => {
+    if (punct === "." && isFalseSentenceDot(whole, offset)) return `${punct}${next}`;
+    return `${punct} ${next}`;
+  });
+  t = t.replace(/(\d)\.\s+(\d)/g, "$1.$2");
   return t.replace(/\s+/g, " ").trim();
 }
 

@@ -65,27 +65,70 @@ export function repairIndicOrthography(raw: string) {
   return t.replace(/\s+/g, " ").trim();
 }
 
-/** Drop Topic:/Category:/dateline/read-time/`...` clutter from leads. */
+/** Drop Topic:/Category:/Breaking:/dateline/read-time/arrows/hashtags/`...` clutter. */
 export function stripLeadMetadata(raw: string) {
   let t = raw.replace(/\s+/g, " ").trim();
   // Trailing ellipsis junk
   t = t.replace(/(?:\s*\.{3}|\s*…)+\s*$/u, "").trim();
   t = t.replace(/…+/gu, "").replace(/\.{3,}/g, " ").replace(/\s+/g, " ").trim();
+  // Arrows / guillemets often used as UI crumbs
+  t = t.replace(/[→←«»›‹]+/gu, " ");
+  // Hashtags (topic chips)
+  t = t.replace(/#[\p{L}\p{N}_]+/gu, " ");
   // Leading labels (optionally one short English value token before the story)
   t = t.replace(
-    /^(?:topic|category|section|tags?|published|updated|reading\s*time|read\s*time)\s*:\s*(?:[A-Za-z][\w&/-]{0,24}\s+)?/i,
+    /^(?:topic|category|section|tags?|breaking|live|published|updated|reading\s*time|read\s*time)\s*:\s*(?:[A-Za-z][\w&/-]{0,24}\s+)?/i,
     "",
   );
-  // "MP News:" / "City Name:" Latin dateline prefix (keep rest)
+  // Bare Breaking:/Live: without colon value
+  t = t.replace(/^(?:breaking|live)\b\s*[-–—:]?\s*/i, "");
+  // "MP News:" / "City Name:" / "AP News:" Latin dateline prefix (keep rest)
   t = t.replace(/^[A-Za-z][A-Za-z0-9 .&'-]{1,40}\s*:\s+/, "");
-  // Reading-time crumbs anywhere in the lead
+  // Reading-time crumbs (EN + common Indic)
   t = t.replace(/\b\d{1,2}\s*(?:min|mins|minutes|hr|hrs)\s*read\b/gi, " ");
+  t = t.replace(/\b\d{1,2}\s*నిమిషాల?\s*చదువు\b/gu, " ");
+  t = t.replace(/\b\d{1,2}\s*मिनट\s*(?:का\s*)?(?:पठन|阅读)?\b/gu, " ");
+  // Clock / AM-PM crumbs
+  t = t.replace(/\b\d{1,2}:\d{2}\s*(?:am|pm|AM|PM)\b/g, " ");
+  t = t.replace(/\b(?:am|pm)\b/gi, " ");
   // Leading date / time crumbs
   t = t.replace(
     /^(?:\d{1,2}[:/.-]\d{1,2}(?:[:/.-]\d{2,4})?)\s*[-–—:]?\s*/i,
     "",
   );
   return t.replace(/\s+/g, " ").trim();
+}
+
+/** Whitespace word count for thin-body gates. */
+export function whitespaceWordCount(text: string) {
+  return text.replace(/\s+/g, " ").trim().split(/\s+/).filter(Boolean).length;
+}
+
+/**
+ * True when `.` at index is a decimal (3.5) or common abbreviation (Dr./Rs.),
+ * not a sentence end — used when slicing / trimming cards.
+ */
+export function isFalseSentenceDot(text: string, index: number) {
+  if (text[index] !== ".") return false;
+  const before = text[index - 1] || "";
+  const after = text[index + 1] || "";
+  if (/\d/.test(before) && /\d/.test(after)) return true;
+  const pre = text.slice(0, index);
+  if (/(?:^|\s)(?:Dr|Mr|Mrs|Ms|Rs|No|Vol|vs|Inc|Ltd|Jr|Sr|St)$/i.test(pre)) return true;
+  return false;
+}
+
+/** Card failed free pre-publish quarantine (junk markers / too thin). */
+export function cardNeedsQuarantine(headline: string, body: string): string | null {
+  const h = headline.replace(/\s+/g, " ").trim();
+  const b = body.replace(/\s+/g, " ").trim();
+  const blob = `${h}\n${b}`;
+  if (!b || whitespaceWordCount(b) < 20) return "body_too_thin";
+  if (/(?:\.{3}|…)\s*$/u.test(h) || /(?:\.{3}|…)\s*$/u.test(b)) return "trailing_ellipsis";
+  if (/→/.test(blob)) return "arrow_junk";
+  if (/#\s*[\p{L}\p{N}_]/u.test(blob) || /(?:^|\s)#[\p{L}\p{N}_]+/u.test(blob)) return "hashtag_junk";
+  if (/\b(?:topic|category)\s*:/i.test(blob)) return "meta_label";
+  return null;
 }
 
 /**
@@ -124,10 +167,12 @@ export function clipLeadToWordBudget(
 
   const hard = words.slice(0, maxWords).join(" ");
   // Prefer last strong stop inside the window (and at/after minWords).
+  // Skip decimals (3.5) and abbreviations (Dr./Rs.).
   const stopRe = /[.!?।॥۔。！？]/gu;
   let best = -1;
   let m: RegExpExecArray | null;
   while ((m = stopRe.exec(hard)) !== null) {
+    if (m[0] === "." && isFalseSentenceDot(hard, m.index)) continue;
     const prefix = hard.slice(0, m.index + 1);
     if (prefix.split(/\s+/).filter(Boolean).length >= Math.min(minWords, maxWords)) {
       best = m.index;

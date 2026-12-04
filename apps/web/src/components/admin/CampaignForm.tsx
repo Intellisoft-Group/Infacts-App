@@ -267,7 +267,23 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
         </button>
       </PageHeader>
 
-      <div className="editor-grid">
+      <div className="editor-grid campaign-editor">
+        <aside className="editor-side" aria-label="Live feed preview">
+          <span className="eyebrow" style={{ alignSelf: "stretch" }}>
+            LIVE FEED PREVIEW
+          </span>
+          <div className="phone">
+            <div className="phone-screen">
+              <div className="phone-scale">
+                <StoryCard item={preview} fitBody={false} />
+              </div>
+            </div>
+          </div>
+          <span style={{ fontSize: 12.5, color: "var(--grey-600)", textAlign: "center", maxWidth: 300 }}>
+            Updates as you type · {FORMAT_LABEL[f.format] ?? "Ad"} · after every {every}th card
+          </span>
+        </aside>
+
         <section className="editor-main">
           <div className="card acct-card" style={{ padding: 18 }}>
             <h2>1 · Format</h2>
@@ -493,22 +509,6 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
             </span>
           </div>
         </section>
-
-        <aside className="editor-side" aria-label="Live feed preview">
-          <span className="eyebrow" style={{ alignSelf: "stretch" }}>
-            LIVE FEED PREVIEW
-          </span>
-          <div className="phone">
-            <div className="phone-screen">
-              <div className="phone-scale">
-                <StoryCard item={preview} />
-              </div>
-            </div>
-          </div>
-          <span style={{ fontSize: 12.5, color: "var(--grey-600)", textAlign: "center", maxWidth: 300 }}>
-            Updates as you type · {FORMAT_LABEL[f.format] ?? "Ad"} · after every {every}th card
-          </span>
-        </aside>
       </div>
       {toastNode}
     </>

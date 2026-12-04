@@ -1858,7 +1858,7 @@ table.tbl {
 .editor-grid {
   /* Grid keeps the phone preview visible — flex wrap used to clip it off-screen. */
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
   gap: 20px;
   align-items: start;
 }
@@ -1871,6 +1871,7 @@ table.tbl {
 .editor-side {
   width: 340px;
   max-width: 100%;
+  min-width: 300px;
   justify-self: end;
   display: flex;
   flex-direction: column;
@@ -1879,15 +1880,40 @@ table.tbl {
   position: sticky;
   top: 20px;
 }
+/* New campaign: preview is first in DOM — place it in the right column on wide desks. */
+.campaign-editor {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
+}
+.campaign-editor > .editor-side {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+}
+.campaign-editor > .editor-main {
+  grid-column: 1;
+  grid-row: 1;
+}
+.page:has(.campaign-editor) {
+  overflow-x: auto;
+}
 @media (max-width: 1100px) {
   .editor-grid {
     grid-template-columns: 1fr;
   }
   .editor-side {
     width: 100%;
+    min-width: 0;
     justify-self: stretch;
     position: static;
     order: -1; /* preview above the form on narrow desks */
+  }
+  .campaign-editor > .editor-side,
+  .campaign-editor > .editor-main {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .campaign-editor > .editor-side {
+    order: -1;
   }
 }
 .eyebrow {
@@ -3544,6 +3570,7 @@ table.tbl {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: top center;
   display: block;
 }
 .media-card-type-link {

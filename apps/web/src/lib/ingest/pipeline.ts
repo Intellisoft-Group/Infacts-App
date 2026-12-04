@@ -11,9 +11,12 @@ import { resolveNewsPlaceId } from "../locations";
 import { reachForLevel } from "./place-resolve";
 import { canonicalUrl, fetchFeedItems, fingerprint } from "./rss";
 import {
+  cardNeedsQuarantine,
   isNearDuplicateHeadline,
   looksExclusiveItem,
   looksFabricatedItem,
+  stripLeadMetadata,
+  whitespaceWordCount,
 } from "./summary";
 import { hasNativeScript, isNativeCard, matchesFeedLanguage } from "./language-match";
 import { fetchArticleLead } from "./article-text";
@@ -278,6 +281,7 @@ export async function processIngestItem(id: string) {
       rawTitle = lead.title;
     }
   }
+  rawTitle = stripLeadMetadata(rawTitle);
 
   if (!matchesFeedLanguage(language, rawTitle, rawBody)) {
     await prisma.ingestItem.update({
@@ -307,15 +311,16 @@ export async function processIngestItem(id: string) {
     return { storyId: item.story?.id ?? null, published: false };
   }
 
-  // Title-only / thin body — do not spend Sarvam tokens.
-  if ((rawBody || "").replace(/\s+/g, " ").trim().length < 80) {
+  // Thin / menu-like body after article fetch — do not spend Sarvam tokens (~90 words).
+  const bodyWords = whitespaceWordCount(rawBody || "");
+  if (bodyWords < 90) {
     await prisma.ingestItem.update({
       where: { id: item.id },
       data: withIngestSlimmed({
         ingestStatus: "SKIPPED",
         publishStatus: "SKIPPED",
         processedAt: new Date(),
-        lastError: "insufficient_article_text",
+        lastError: `insufficient_article_text:words=${bodyWords}`,
         attempts: { increment: 1 },
       }),
     });
@@ -440,6 +445,23 @@ export async function processIngestItem(id: string) {
         attempts: { increment: 1 },
       }),
     });
+    return { storyId: item.story?.id ?? null, published: false };
+  }
+
+  const quarantine = cardNeedsQuarantine(punchy.headline, punchy.body);
+  if (quarantine) {
+    await prisma.ingestItem.update({
+      where: { id: item.id },
+      data: withIngestSlimmed({
+        ingestStatus: "SKIPPED",
+        publishStatus: "SKIPPED",
+        summarizeStatus: "DONE",
+        processedAt: new Date(),
+        lastError: `quarantine:${quarantine}`,
+        attempts: { increment: 1 },
+      }),
+    });
+    console.info(`[ingest] quarantine ${quarantine} item=${item.id}`);
     return { storyId: item.story?.id ?? null, published: false };
   }
 

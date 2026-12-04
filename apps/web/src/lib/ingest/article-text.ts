@@ -1,6 +1,6 @@
 import { safeFetch } from "../safe-fetch";
 import { hasNativeScript, isMostlyLatin } from "./language-match";
-import { decodeHtmlEntities, scrubSourceText } from "./summary";
+import { decodeHtmlEntities, scrubSourceText, stripLeadMetadata } from "./summary";
 
 const FETCH_UA =
   "Mozilla/5.0 (compatible; InfactsBot/1.0; +https://desk.infacts.net) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -13,7 +13,7 @@ function acceptLanguage(lang: string) {
 
 function looksLikeBoilerplate(text: string) {
   return /^(also read|read more|share|follow us|subscribe|advertisement|sponsored|click here|related|మరిన్ని|ఇంకా చదవండి|और पढ़ें|மேலும்)/i.test(
-    text.trim()
+    text.trim(),
   );
 }
 
@@ -22,56 +22,80 @@ function looksLikeLatinDateline(text: string) {
   const t = text.trim();
   if (t.length < 8 || t.length > 220) return false;
   if (!/^[A-Za-z]/.test(t)) return false;
-  // "City:" / "City —" / "City -" place leads
   if (/^[A-Za-z][A-Za-z.'\-\s]{2,40}\s*[:\-–—]/.test(t)) return true;
-  // Short capitalized place token at start (Town, District)
   if (/^[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3}\b/.test(t) && t.split(/\s+/).length <= 18) {
     return true;
   }
   return false;
 }
 
-/**
- * First real article paragraph from the HTML page (skips nav/ads fluff).
- * For te/hi/ta, prefers a paragraph in that script.
- */
-export function firstParagraphFromHtml(html: string, language: string): string | null {
-  const lang = (language || "en").toLowerCase();
+/** Drop chrome / chrome-like blocks before paragraph extract. */
+export function stripPageChrome(html: string) {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+    .replace(/<nav\b[\s\S]*?<\/nav>/gi, " ")
+    .replace(/<footer\b[\s\S]*?<\/footer>/gi, " ")
+    .replace(/<header\b[\s\S]*?<\/header>/gi, " ")
+    .replace(/<aside\b[\s\S]*?<\/aside>/gi, " ")
+    .replace(/<(?:div|section|ul|ol)\b[^>]*class=["'][^"']*\b(?:menu|nav|navbar|breadcrumb|breadcrumbs|tags|tag-list|related|related-posts|share|social|social-share|sidebar|widget)\b[^"']*["'][^>]*>[\s\S]*?<\/(?:div|section|ul|ol)>/gi, " ");
+}
 
+/**
+ * Prefer main article region: <article>, [itemprop=articleBody], then whole page.
+ */
+export function extractMainHtml(html: string): string {
+  const chromeFree = stripPageChrome(html);
+  const article =
+    chromeFree.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i)?.[1] ||
+    chromeFree.match(/<[^>]+itemprop=["']articleBody["'][^>]*>([\s\S]*?)<\/[^>]+>/i)?.[1] ||
+    chromeFree.match(
+      /<(?:div|section)\b[^>]*class=["'][^"']*\b(?:article-body|entry-content|post-content|story-content|td-post-content)\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:div|section)>/i,
+    )?.[1] ||
+    "";
+  return article.trim() || chromeFree;
+}
+
+function collectParagraphs(html: string, language: string): string[] {
+  const lang = (language || "en").toLowerCase();
+  const main = extractMainHtml(html);
   const paragraphs: string[] = [];
-  const pTags = [...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)];
+  const pTags = [...main.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)];
   for (const m of pTags) {
     const text = scrubSourceText(decodeHtmlEntities(m[1] || ""));
     if (text.length < 40) continue;
     if (looksLikeBoilerplate(text)) continue;
+    if (lang === "te" || lang === "hi") {
+      if (!hasNativeScript(text, lang) && isMostlyLatin(text) && !looksLikeLatinDateline(text)) {
+        continue;
+      }
+    }
     paragraphs.push(text);
   }
-
-  // Fallback: split cleaned article text into paragraph-sized chunks
   if (!paragraphs.length) {
-    const cleaned = scrubSourceText(
-      html
-        .replace(/<script[\s\S]*?<\/script>/gi, " ")
-        .replace(/<style[\s\S]*?<\/style>/gi, " ")
-        .replace(/<nav[\s\S]*?<\/nav>/gi, " ")
-        .replace(/<footer[\s\S]*?<\/footer>/gi, " ")
-        .replace(/<header[\s\S]*?<\/header>/gi, " ")
-    );
+    const cleaned = scrubSourceText(main);
     for (const chunk of cleaned.split(/\n+/)) {
       const text = chunk.trim();
       if (text.length < 40 || looksLikeBoilerplate(text)) continue;
       paragraphs.push(text);
     }
   }
+  return paragraphs;
+}
 
+/**
+ * First real article paragraph from the HTML page (skips nav/ads fluff).
+ * For te/hi, prefers a paragraph in that script.
+ */
+export function firstParagraphFromHtml(html: string, language: string): string | null {
+  const lang = (language || "en").toLowerCase();
+  const paragraphs = collectParagraphs(html, language);
   if (!paragraphs.length) return null;
-
   if (lang === "te" || lang === "hi") {
     const native = paragraphs.find((p) => hasNativeScript(p, lang) && !isMostlyLatin(p));
     return native || null;
   }
-
-  // English: first substantial Latin paragraph
   return paragraphs.find((p) => !looksLikeBoilerplate(p)) || paragraphs[0] || null;
 }
 
@@ -88,8 +112,8 @@ const PLACE_TEXT_CAP = 8000;
 
 /** Default Sarvam source size; override with SARVAM_SOURCE_CHAR_CAP (max 8000). */
 export function summarizeTextCap() {
-  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || 1100);
-  if (!Number.isFinite(raw) || raw <= 0) return 1100;
+  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || 720);
+  if (!Number.isFinite(raw) || raw <= 0) return 720;
   return Math.min(8000, Math.floor(raw));
 }
 
@@ -99,33 +123,27 @@ export function placeTextFromHtml(
   language: string,
   cap = PLACE_TEXT_CAP,
 ): string | null {
-  const lang = (language || "en").toLowerCase();
-  const paragraphs: string[] = [];
-  const pTags = [...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)];
-  for (const m of pTags) {
-    const text = scrubSourceText(decodeHtmlEntities(m[1] || ""));
-    if (text.length < 40) continue;
-    if (looksLikeBoilerplate(text)) continue;
-    if (lang === "te" || lang === "hi") {
-      if (!hasNativeScript(text, lang) && isMostlyLatin(text) && !looksLikeLatinDateline(text)) {
-        continue;
-      }
-    }
-    paragraphs.push(text);
-    if (paragraphs.join("\n").length >= cap) break;
+  const paragraphs = collectParagraphs(html, language);
+  if (!paragraphs.length) return null;
+  const joined: string[] = [];
+  for (const p of paragraphs) {
+    joined.push(p);
+    if (joined.join("\n").length >= cap) break;
   }
-  if (!paragraphs.length) {
-    const cleaned = scrubSourceText(
-      html
-        .replace(/<script[\s\S]*?<\/script>/gi, " ")
-        .replace(/<style[\s\S]*?<\/style>/gi, " ")
-        .replace(/<nav[\s\S]*?<\/nav>/gi, " ")
-        .replace(/<footer[\s\S]*?<\/footer>/gi, " ")
-        .replace(/<header[\s\S]*?<\/header>/gi, " "),
-    ).slice(0, cap);
-    return cleaned.length >= 40 ? cleaned : null;
-  }
-  return paragraphs.join("\n").slice(0, cap);
+  const out = joined.join("\n").slice(0, cap);
+  return out.length >= 40 ? out : null;
+}
+
+function pageTitleFromHtml(html: string): string | null {
+  const ogTitle =
+    html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1] ||
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i)?.[1] ||
+    "";
+  const h1 = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || "";
+  const titleTag = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "";
+  const raw = scrubSourceText(decodeHtmlEntities(ogTitle || h1 || titleTag));
+  const cleaned = stripLeadMetadata(raw);
+  return cleaned || null;
 }
 
 /** Fetch article page → headline + first paragraph + place/summarize text. */
@@ -149,13 +167,7 @@ export async function fetchArticleLead(url: string, language: string): Promise<A
     if (!res.ok) return empty;
     const html = (await res.text()).slice(0, 500_000);
 
-    const ogTitle =
-      html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1] ||
-      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i)?.[1] ||
-      "";
-    const h1 = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || "";
-    const title = scrubSourceText(decodeHtmlEntities(ogTitle || h1)) || null;
-
+    const title = pageTitleFromHtml(html);
     const firstParagraph = firstParagraphFromHtml(html, lang);
     const placeText = placeTextFromHtml(html, lang) || firstParagraph;
     const summarizeText =
