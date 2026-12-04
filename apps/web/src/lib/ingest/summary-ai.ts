@@ -52,7 +52,7 @@ const CANDIDATE_PLACE_CAP = 4;
  * Card JSON is ~headline+body+places (~300–400 chars). Output is ₹25/1M — keep tight.
  * Reasoning stays off so this budget is visible content only.
  */
-const MAX_OUT_TOKENS = 180;
+const MAX_OUT_TOKENS = 220;
 /** Abort hung Sarvam calls so ingest does not sit on a paid wait. */
 const SARVAM_FETCH_MS = 12_000;
 
@@ -485,12 +485,20 @@ async function summarizeWithSarvam(input: {
     });
     if (salvaged) {
       console.info(`[sarvam] salvaged thin/empty via local_fit (${reason})`);
+      // Keep place hints from ingest candidates — don't blank to national.
+      const places = normalizePlaces(candidates, candidates);
+      const placeNorm = normalizePrimaryPlace(
+        null,
+        places,
+        candidates,
+        `${title}\n${input.body || ""}`,
+      );
       return {
         headline: salvaged.headline,
         body: salvaged.body,
-        places: [],
-        primaryPlace: null,
-        national: true,
+        places,
+        primaryPlace: placeNorm.primaryPlace,
+        national: placeNorm.national,
         duplicate: false,
         fabricated: false,
       };

@@ -1,3 +1,6 @@
+"use client";
+
+import { useMemo, useState } from "react";
 import { normalizeLeadFields, type LeadFieldDef } from "@/lib/ad-creative";
 
 /**
@@ -40,32 +43,46 @@ function chipLabel(format: string) {
   }
 }
 
-function defaultCta(format: string) {
-  if (format === "LEAD_FORM") return "Submit";
-  if (format === "VIDEO") return "Watch";
-  if (format === "CAROUSEL") return "Shop now";
+/** Match reader AdCard — empty CTA always "Learn more". */
+function defaultCta() {
   return "Learn more";
 }
 
+function resolveLeadFields(raw: string | LeadFieldDef[] | undefined): LeadFieldDef[] {
+  if (raw == null) return normalizeLeadFields(["name", "phone"]);
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      const fields = normalizeLeadFields(parsed);
+      return fields.length ? fields : normalizeLeadFields(["name", "phone"]);
+    } catch {
+      return normalizeLeadFields(["name", "phone"]);
+    }
+  }
+  const fields = normalizeLeadFields(raw);
+  return fields.length ? fields : normalizeLeadFields(["name", "phone"]);
+}
+
 export default function AdFeedPreview(p: AdFeedPreviewProps) {
+  const [leadOpen, setLeadOpen] = useState(false);
   const headline = p.headline.trim() || "Your headline appears here";
   const body = p.body.trim();
-  const cta = p.ctaLabel.trim() || defaultCta(p.format);
+  const cta = p.ctaLabel.trim() || defaultCta();
   const sponsor =
     (p.sponsor || "Advertiser").replace(/^Sponsored\s*·\s*/i, "").trim() || "Advertiser";
   const initial = sponsor.charAt(0).toUpperCase() || "A";
   const tiles = (p.tiles || []).filter((t) => t.title.trim()).slice(0, 6);
-  const fields = normalizeLeadFields(
-    typeof p.leadFields === "string"
-      ? p.leadFields.split(",").map((s) => s.trim()).filter(Boolean)
-      : p.leadFields,
-  ).slice(0, 4);
   const showBody = p.format !== "CAROUSEL" && body.length > 0;
   const showCta = p.format !== "LOCAL_BUSINESS" && p.format !== "LEAD_FORM";
   const isVideo = p.format === "VIDEO";
+  const learnMore = cta === "Submit" ? "Learn more" : cta;
   const hasMedia = !!(p.imageUrl && p.imageUrl.trim());
   const hasVideo = !!(p.videoUrl && p.videoUrl.trim());
   const sub = p.hours?.trim() ? `Sponsored · ${p.hours.trim()}` : "Sponsored";
+  const leadFields = useMemo(() => resolveLeadFields(p.leadFields), [p.leadFields]);
+  const consent =
+    (p.consentText || "").trim() ||
+    "By submitting, you agree to be contacted about this enquiry.";
 
   const tileRows =
     tiles.length > 0
@@ -136,21 +153,15 @@ export default function AdFeedPreview(p: AdFeedPreviewProps) {
         {showBody ? <p className="ad-preview-copy">{body}</p> : null}
 
         {p.format === "LEAD_FORM" ? (
-          <div className="ad-preview-lead">
-            {(fields.length
-              ? fields
-              : [
-                  { key: "name", label: "Full name" },
-                  { key: "phone", label: "Mobile number" },
-                ]
-            ).map((field) => (
-              <span key={field.key} className="ad-preview-lead-field">
-                {field.label}
-                {field.required ? " *" : ""}
-              </span>
-            ))}
-            {p.consentText ? <p className="ad-preview-consent">{p.consentText}</p> : null}
-            <span className="ad-preview-cta">{cta} ›</span>
+          <div className="ad-preview-lead-actions">
+            <button
+              type="button"
+              className="ad-preview-cta lead-enquire"
+              onClick={() => setLeadOpen(true)}
+            >
+              Enquire ›
+            </button>
+            <span className="ad-preview-cta lead-more">{learnMore} ›</span>
           </div>
         ) : null}
 
@@ -164,6 +175,43 @@ export default function AdFeedPreview(p: AdFeedPreviewProps) {
           </div>
         ) : null}
       </div>
+
+      {p.format === "LEAD_FORM" && leadOpen ? (
+        <div className="ad-preview-lead-sheet" role="dialog" aria-label="Enquiry form preview">
+          <button
+            type="button"
+            className="ad-preview-lead-sheet-scrim"
+            aria-label="Close enquiry"
+            onClick={() => setLeadOpen(false)}
+          />
+          <div className="ad-preview-lead-sheet-panel">
+            <div className="ad-preview-lead-sheet-handle" aria-hidden="true" />
+            <div className="ad-preview-lead-sheet-head">
+              <strong>Enquire</strong>
+              <button type="button" onClick={() => setLeadOpen(false)} aria-label="Close">
+                ×
+              </button>
+            </div>
+            <p className="ad-preview-lead-sheet-sponsor">{sponsor}</p>
+            <div className="ad-preview-lead-sheet-fields">
+              {leadFields.map((f) => (
+                <label key={f.key} className="ad-preview-lead-field">
+                  <span>
+                    {f.label}
+                    {f.required ? " *" : ""}
+                  </span>
+                  <input type="text" disabled placeholder={f.label} readOnly />
+                </label>
+              ))}
+            </div>
+            <p className="ad-preview-lead-consent">{consent}</p>
+            <button type="button" className="ad-preview-lead-submit" disabled>
+              Submit enquiry
+            </button>
+            <p className="ad-preview-lead-hint">Preview only — form submits in the reader app.</p>
+          </div>
+        </div>
+      ) : null}
     </article>
   );
 }

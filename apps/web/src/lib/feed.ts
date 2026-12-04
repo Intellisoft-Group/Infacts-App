@@ -211,7 +211,15 @@ export async function buildFeed(opts: {
       ),
     );
   }
-  return { items, page, hasMore, nextPage: hasMore ? page + 1 : null, adEvery: everyN };
+  return {
+    items,
+    page,
+    hasMore,
+    nextPage: hasMore ? page + 1 : null,
+    adEvery: everyN,
+    // Full LIVE set (not only slotted on this page) so clients can purge deleted/paused ads.
+    liveAdIds: ads.map((a) => a.id),
+  };
 }
 
 const NEAR_YOU_CANDIDATE_CAP = 1500;

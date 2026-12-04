@@ -109,7 +109,8 @@ export async function publishDueCampaigns() {
     where: { status: "LIVE", endAt: { not: null, lt: now } },
     data: { status: "ENDED" },
   });
-  const result = await prisma.campaign.updateMany({
+  // Same creative gate as Desk Go LIVE — incomplete SCHEDULED stays SCHEDULED.
+  const due = await prisma.campaign.findMany({
     where: {
       status: "SCHEDULED",
       AND: [
@@ -117,9 +118,33 @@ export async function publishDueCampaigns() {
         { OR: [{ endAt: null }, { endAt: { gte: now } }] },
       ],
     },
-    data: { status: "LIVE" },
+    select: {
+      id: true,
+      format: true,
+      creative: true,
+      headline: true,
+      imageUrl: true,
+      ctaUrl: true,
+    },
   });
-  return result.count;
+  let promoted = 0;
+  for (const row of due) {
+    const block = feedLiveBlockReason({
+      status: "LIVE",
+      format: row.format,
+      creative: row.creative,
+      headline: row.headline,
+      imageUrl: row.imageUrl,
+      ctaUrl: row.ctaUrl,
+    });
+    if (block) continue;
+    await prisma.campaign.update({
+      where: { id: row.id },
+      data: { status: "LIVE" },
+    });
+    promoted += 1;
+  }
+  return promoted;
 }
 
 /**
