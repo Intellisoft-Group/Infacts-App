@@ -2000,7 +2000,8 @@ table.tbl {
   align-items: center;
   justify-content: center;
   background-size: cover;
-  background-position: center;
+  /* Prefer faces/heads near the top of news photos */
+  background-position: top center;
   overflow: hidden;
 }
 .scard-hero-img {
@@ -2009,6 +2010,7 @@ table.tbl {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: top center;
   display: block;
 }
 .scard-hero-fade {

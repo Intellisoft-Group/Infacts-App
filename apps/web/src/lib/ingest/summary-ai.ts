@@ -8,7 +8,7 @@ import {
   MAX_CARD_WORDS,
 } from "../card-budget";
 import { isNativeCard } from "./language-match";
-import { scrubSourceText } from "./summary";
+import { repairIndicOrthography, scrubSourceText } from "./summary";
 
 export type PunchySummary = {
   headline: string;
@@ -65,6 +65,8 @@ const SYSTEM_PROMPT =
   `{"headline":"...","body":"...","places":["..."],"primaryPlace":"...","national":false,"fabricated":false}. ` +
   `Language = user Lang only (native script when that language uses one). ` +
   `Facts only from Article — never invent people, quotes, numbers, places, or outcomes. ` +
+  `Spelling: headline and body must use accurate native orthography and proper word boundaries in that script. ` +
+  `If Article has broken spaces inside words or detached vowel signs, merge and spell correctly — never emit mid-word spaces in Indic. ` +
   `headline: punchy who/what (+ where if known); one clause; at least 6 words / ~40-85 graphemes; keep "Topic: rest" colons; no SEO/outlet name. ` +
   `Never return a 1-3 word headline or stub title. Do not worry about headline ending punctuation. ` +
   `body: meaningful summary — at least 12 words; sentence (1) who/what/where/when, (2) concrete outcome (number, verdict, action). ` +
@@ -407,8 +409,10 @@ async function summarizeWithSarvam(input: {
       const choice = json.choices?.[0];
       const content = (choice?.message?.content || "").trim();
       const parsed = extractJsonObject(content);
-      const rawHeadline = scrubSourceText(parsed?.headline || "").slice(0, 120);
-      const rawBody = scrubSourceText(parsed?.body || "");
+      const rawHeadline = repairIndicOrthography(
+        scrubSourceText(parsed?.headline || ""),
+      ).slice(0, 120);
+      const rawBody = repairIndicOrthography(scrubSourceText(parsed?.body || ""));
       if (!rawHeadline || !rawBody) {
         const finish = choice?.finish_reason || "?";
         const hadReasoning = Boolean(choice?.message?.reasoning_content);

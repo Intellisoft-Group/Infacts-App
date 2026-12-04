@@ -1,28 +1,9 @@
 import { safeFetch } from "../safe-fetch";
 import { hasNativeScript, isMostlyLatin } from "./language-match";
-import { scrubSourceText } from "./summary";
+import { decodeHtmlEntities, scrubSourceText } from "./summary";
 
 const FETCH_UA =
   "Mozilla/5.0 (compatible; InfactsBot/1.0; +https://desk.infacts.net) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-
-function decodeHtmlEntities(s: string) {
-  return s
-    .replace(/&zwnj;/gi, "")
-    .replace(/&zwj;/gi, "")
-    .replace(/&lrm;/gi, "")
-    .replace(/&rlm;/gi, "")
-    .replace(/&shy;/gi, "")
-    .replace(/&#(?:8203|8204|8205|65279);/g, "")
-    .replace(/&#x0*200[b-dB-D];/gi, "")
-    .replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .trim();
-}
 
 function acceptLanguage(lang: string) {
   if (lang === "te") return "te,en;q=0.8";

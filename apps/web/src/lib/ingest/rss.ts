@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { scrubSourceText } from "./summary";
 
 export type ParsedFeedItem = {
   guid: string;
@@ -31,26 +32,12 @@ const SITEMAP_INDEX_CHILD_CAP = 5;
 export const FEED_ITEM_SOFT_CAP = 500;
 
 function decodeXml(text: string) {
-  return text
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&zwnj;/gi, "")
-    .replace(/&zwj;/gi, "")
-    .replace(/&lrm;/gi, "")
-    .replace(/&rlm;/gi, "")
-    .replace(/&shy;/gi, "")
-    .replace(/&#(?:8203|8204|8205|65279);/g, "")
-    .replace(/&#x0*200[b-dB-D];/gi, "")
-    .replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, " ");
+  return text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
 }
 
+/** CDATA unwrap + shared scrub (inline tags → empty, Indic orthography repair). */
 function stripTags(text: string) {
-  return decodeXml(text).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  return scrubSourceText(decodeXml(text));
 }
 
 function tag(block: string, names: string[]) {
