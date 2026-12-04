@@ -18,7 +18,7 @@
     "jobs:ingest-feeds": "tsx scripts/ingest-feeds.ts",
     "jobs:continuous-pipeline": "tsx scripts/continuous-pipeline.ts",
     "db:seed-oneindia-te": "tsx scripts/seed-oneindia-telugu-feeds.ts",
-    "db:seed-nipunnews": "tsx scripts/seed-nipunnews-feeds.ts",
+    "db:remove-nipunnews": "tsx scripts/remove-nipunnews.ts",
     "db:seed-ntv": "tsx scripts/seed-ntv-feeds.ts",
     "db:seed-ap7am": "tsx scripts/seed-ap7am-feeds.ts",
     "db:seed-reputetoday": "tsx scripts/seed-reputetoday-feeds.ts",

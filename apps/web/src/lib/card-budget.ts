@@ -158,6 +158,42 @@ export function polishHeadline(headline: string): string {
   return h;
 }
 
+/** English-only: capitalize starts; light a→an before vowel letters; leave morphology alone. */
+function polishEnglishGrammar(text: string): string {
+  let t = text.replace(/\s+/g, " ").trim();
+  if (!t) return t;
+  // Capitalize first letter and letter after . ! ?
+  t = t.replace(/(^|[.!?]\s+)([a-z])/g, (_, pre: string, ch: string) => pre + ch.toUpperCase());
+  // "a apple" → "an apple" (letter-vowel heuristic; news leads rarely hit "university" edge cases)
+  t = t.replace(/\b([Aa])\s+(?=[aeiouAEIOU])/g, (_, a: string) => (a === "A" ? "An" : "an") + " ");
+  // "an book" → "a book" when next letter is a clear consonant (not silent-h words)
+  t = t.replace(/\b([Aa])n\s+(?=[bcdfgjklmnpqrstvwxyzBCDFGHJKLMNPQRSTVWXYZ])/g, (_, a: string) =>
+    (a === "A" ? "A" : "a") + " ",
+  );
+  return t.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Free local grammar tidy before budgeting / seal.
+ * en: light article + sentence-case fixes. te/hi: spacing/punct only (no morphology rewrites).
+ */
+export function polishCardCopy(
+  headline: string,
+  body: string,
+  lang?: string | null,
+): { headline: string; body: string } {
+  const code = (lang || "").toLowerCase();
+  let h = stripMixedScriptClutter(headline.replace(/\s+/g, " ").trim(), lang);
+  let b = stripMixedScriptClutter(body.replace(/\s+/g, " ").trim(), lang);
+  h = normalizeInternalPunct(h);
+  b = normalizeInternalPunct(b);
+  if (code === "en" || !code) {
+    h = polishEnglishGrammar(h);
+    b = polishEnglishGrammar(b);
+  }
+  return { headline: h, body: b };
+}
+
 /** Compare key: NFKC lower, collapse space, strip trailing punct. */
 function normalizeForEchoCompare(text: string): string {
   return text
@@ -436,12 +472,11 @@ export function fitCardEdition(
   const maxGraphemes = opts?.maxGraphemes ?? MAX_CARD_GRAPHEMES;
   const lang = opts?.language ?? null;
 
-  // Drop ellipsis / Latin outlet clutter before budgeting; preserve word spaces.
+  // Free grammar tidy + clutter strip before budgeting; preserve word spaces.
   // Headline: first meaning stop only (. ! ? ; Indic) — never cut on ':'. No forced closer.
-  let h = firstSentence(
-    stripMixedScriptClutter(headline.trim().replace(/\s+/g, " "), lang),
-  );
-  let b = stripMixedScriptClutter(body.trim().replace(/\s+/g, " "), lang);
+  const polished = polishCardCopy(headline, body, lang);
+  let h = firstSentence(polished.headline);
+  let b = polished.body;
 
   const maxHeadWords = Math.min(14, Math.max(4, Math.floor(maxWords * 0.25)));
   if (wordsOf(h).length > maxHeadWords) {

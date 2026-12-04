@@ -37,22 +37,22 @@ export type PunchySummaryResult =
 const SARVAM_CHAT_URL = "https://api.sarvam.ai/v1/chat/completions";
 
 /**
- * Article excerpt sent to Sarvam (default 900 — leaner input ₹ vs old 1100).
+ * Article excerpt sent to Sarvam (default 720 — leaner input ₹).
  * Lead + place/outcome sentences are packed first — who/what/where at lower input cost.
  */
 function sourceCharCap() {
-  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || 900);
-  if (!Number.isFinite(raw) || raw <= 0) return 900;
+  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || 720);
+  if (!Number.isFinite(raw) || raw <= 0) return 720;
   return Math.min(8000, Math.floor(raw));
 }
 const TITLE_CHAR_CAP = 140;
 /** Location names steered into Sarvam (organize still re-extracts server-side). */
-const CANDIDATE_PLACE_CAP = 6;
+const CANDIDATE_PLACE_CAP = 4;
 /**
  * Card JSON is ~headline+body+places (~300–400 chars). Output is ₹25/1M — keep tight.
  * Reasoning stays off so this budget is visible content only.
  */
-const MAX_OUT_TOKENS = 200;
+const MAX_OUT_TOKENS = 180;
 /** Abort hung Sarvam calls so ingest does not sit on a paid wait. */
 const SARVAM_FETCH_MS = 12_000;
 
@@ -62,29 +62,20 @@ const OUTCOME_CUE =
 
 /**
  * Static system prompt — keep unchanging so Sarvam can cache the prefix (₹0.25/1M).
- * Focus: denser who/what/where/outcome cards. Body full-stop sealed locally (free).
- * Duplicate detection is local (pipeline) — not billed into this prompt.
+ * Dense: card shape + grammar polish + budgets. Body seal / punct tidy are local (free).
  */
 const SYSTEM_PROMPT =
-  `Infacts short-news card. Reply ONLY JSON: ` +
+  `Infacts card. ONLY JSON ` +
   `{"headline":"...","body":"...","places":["..."],"primaryPlace":"...","national":false,"fabricated":false}. ` +
-  `Language = user Lang only — pure native script and natural journalistic grammar with proper word spacing. ` +
-  `Facts only from Article — never invent people, quotes, numbers, places, or outcomes. ` +
-  `Spelling: accurate native orthography. Fix mid-word breaks / detached vowel signs only; never delete spaces between real words; never fuse a whole phrase into one token. ` +
-  `No English outlet prefixes (MP News:, City:) or parenthetical English tags ((PM Modi)) inside Telugu/Hindi cards. ` +
-  `Never output trailing "..." or ellipsis cutoffs anywhere. ` +
-  `headline: punchy who/what (+ where if known); one clause; at least 6 words / ~40-85 graphemes; no Topic:/Category:/SEO/outlet labels. ` +
-  `Never return a 1-3 word headline or stub title. Do not force headline ending punctuation. ` +
-  `body: meaningful summary — at least 12 words; sentence (1) who/what/where/when, (2) concrete outcome (number, verdict, action). ` +
-  `Never restate or open the body with the headline — add detail the headline does not already say. ` +
-  `Never return a 1-3 word body. Prefer exact names/numbers from Article; one full outcome sentence beats two incomplete. ` +
-  `Every body sentence must end complete with a finite verb + . (English/Telugu) or । (Hindi only); if over budget, drop the last incomplete sentence — never mid-word or mid-verb. ` +
-  `headline+body ${CARD_TARGET_GRAPHEMES_MIN}-${MAX_CARD_GRAPHEMES} graphemes (aim ~${CARD_TARGET_GRAPHEMES_AIM}); never over ${MAX_CARD_GRAPHEMES}. ` +
-  `places: 0-3, most-specific first; prefer exact Places spellings. ` +
-  `primaryPlace: main place (locality>mandal>district>state); if a Places name appears in Title/Article, use that exact most-specific one. ` +
-  `Do not invent places absent from Article/Places. ` +
-  `national: true only when no local/state place fits; else false and set primaryPlace. ` +
-  `fabricated: true for fake/AI junk, rumor, or astrology filler; else false.`;
+  `Lang = user Lang only; pure native script; polished news prose (not translationese/source order); proper word spaces. ` +
+  `Finite verbs; active outcomes; body ≤2 sentences; keep Article names/numbers; no invented facts. ` +
+  `en: news punctuation. te/hi: native word order/particles — no English SVO, no MP News:/(PM Modi) tags. ` +
+  `Fix mid-word breaks only; never delete real word spaces; never "...". ` +
+  `headline: ≥6 words/~40-85 graphemes; who/what(+where); no Topic/SEO/outlet; no forced end punct. ` +
+  `body: ≥12 words; (1) who/what/where/when (2) outcome; never echo headline; end . or Hindi । ; trim at sentence if over. ` +
+  `headline+body ${CARD_TARGET_GRAPHEMES_MIN}-${MAX_CARD_GRAPHEMES} graphemes (aim ~${CARD_TARGET_GRAPHEMES_AIM}). ` +
+  `places 0-3 most-specific from Places/Article; primaryPlace locality>mandal>district>state; else national=true. ` +
+  `fabricated=true only for fake/AI/rumor/astrology junk.`;
 
 /**
  * Pack lead + high-signal follow-ons under cap (better summary signal, same ₹).
@@ -542,7 +533,7 @@ function tryLocalCardFit(input: {
   const body = scrubSourceText(input.body || "");
   if (!title || body.length < 80) return null;
   // Only skip API when source is already compact (otherwise Sarvam adds value).
-  if (body.length > 520) return null;
+  if (body.length > 640) return null;
 
   const { headline, body: cardBody } = fitCardEdition(title, body, {
     maxWords: MAX_CARD_WORDS,
