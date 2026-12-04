@@ -156,7 +156,7 @@ async function upsertPublisherAndFeeds() {
       trusted: true,
       autoPublish: true,
       searchImageFallback: true,
-      pollMinutes: 15,
+      pollMinutes: 2,
     };
     const row = await prisma.sourceFeed.upsert({
       where: { feedUrl },

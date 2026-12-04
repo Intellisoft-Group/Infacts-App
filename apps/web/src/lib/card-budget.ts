@@ -157,6 +157,119 @@ export function polishHeadline(headline: string): string {
   return h;
 }
 
+/** Compare key: NFKC lower, collapse space, strip trailing punct. */
+function normalizeForEchoCompare(text: string): string {
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[,:;.\-–—|।॥۔。！？!?…"'”’»)\]\}]+$/gu, "")
+    .trim();
+}
+
+function echoTokens(text: string): Set<string> {
+  const key = normalizeForEchoCompare(text).replace(/[^\p{L}\p{N}\s]+/gu, " ");
+  return new Set(key.split(/\s+/).filter((t) => t.length >= 2));
+}
+
+function jaccardTokens(a: Set<string>, b: Set<string>): number {
+  if (!a.size || !b.size) return 0;
+  let inter = 0;
+  for (const t of a) if (b.has(t)) inter += 1;
+  const union = a.size + b.size - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+function firstBodySentenceSpan(body: string): { sentence: string; rest: string } {
+  const b = body.replace(/\s+/g, " ").trim();
+  if (!b) return { sentence: "", rest: "" };
+  const ends = sentenceEndIndices(b);
+  if (!ends.length) {
+    const soft = b.search(/;/u);
+    if (soft >= 0) {
+      const end = extendPastClosing(b, soft);
+      return { sentence: b.slice(0, end).trim(), rest: b.slice(end).trim() };
+    }
+    return { sentence: b, rest: "" };
+  }
+  const end = extendPastClosing(b, ends[0]!);
+  return { sentence: b.slice(0, end).trim(), rest: b.slice(end).trim() };
+}
+
+function bodyTooThinAfterStrip(body: string): boolean {
+  const t = body.trim();
+  if (!t) return true;
+  if (wordsOf(t).length < 8) return true;
+  if (graphemeLength(t) < 40) return true;
+  return false;
+}
+
+/**
+ * Drop headline echo from the start of the body (exact prefix or near-dup first sentence).
+ * If stripping would leave a thin/empty body, keep the original.
+ */
+export function stripHeadlineEchoFromBody(headline: string, body: string): string {
+  const h = headline.replace(/\s+/g, " ").trim();
+  const b = body.replace(/\s+/g, " ").trim();
+  if (!h || !b) return b;
+
+  const hKey = normalizeForEchoCompare(h);
+  const bKey = normalizeForEchoCompare(b);
+  if (hKey.length < 8) return b;
+
+  // 1) Exact / punct-insensitive prefix of full headline.
+  if (bKey.startsWith(hKey)) {
+    // Map normalized prefix back roughly: trim leading chunk matching headline length in words.
+    let stripped = b;
+    const hWords = wordsOf(h);
+    const bWords = wordsOf(b);
+    if (hWords.length > 0 && bWords.length >= hWords.length) {
+      const headSlice = bWords.slice(0, hWords.length).join(" ");
+      if (normalizeForEchoCompare(headSlice) === hKey || bKey.startsWith(hKey)) {
+        stripped = bWords.slice(hWords.length).join(" ").trim();
+        // Also drop a leftover separator if body was "Headline. Rest..."
+        stripped = stripped.replace(/^[,:;.\-–—|।॥]+\s*/u, "").trim();
+      }
+    }
+    // Character-prefix fallback when word counts drift (Indic).
+    if (stripped === b || !stripped) {
+      const rawPrefix = b.slice(0, Math.min(b.length, h.length + 8));
+      if (normalizeForEchoCompare(rawPrefix).startsWith(hKey) || bKey.startsWith(hKey)) {
+        // Find end of first sentence if it is the echo, else cut by grapheme approx of headline.
+        const { sentence, rest } = firstBodySentenceSpan(b);
+        if (normalizeForEchoCompare(sentence).startsWith(hKey) || jaccardTokens(echoTokens(h), echoTokens(sentence)) >= 0.72) {
+          stripped = rest;
+        } else {
+          const chars = graphemesOf(b);
+          const cutAt = Math.min(chars.length, graphemeLength(h) + 2);
+          stripped = chars.slice(cutAt).join("").replace(/^\s+/, "").replace(/^[,:;.\-–—|।॥]+\s*/u, "").trim();
+        }
+      }
+    }
+    if (!bodyTooThinAfterStrip(stripped)) return stripped;
+    return b;
+  }
+
+  // 2) First sentence near-duplicate of headline.
+  const { sentence, rest } = firstBodySentenceSpan(b);
+  if (!sentence || !rest) return b;
+  const sKey = normalizeForEchoCompare(sentence);
+  const headTok = echoTokens(h);
+  const sentTok = echoTokens(sentence);
+  const jac = jaccardTokens(headTok, sentTok);
+  const nearPrefix =
+    sKey.startsWith(hKey) ||
+    (hKey.length >= 12 && sKey.length >= hKey.length * 0.8 && hKey.startsWith(sKey.slice(0, Math.floor(hKey.length * 0.8))));
+  const headlineInSentence =
+    hKey.length >= 12 && sKey.includes(hKey) && hKey.length / Math.max(sKey.length, 1) >= 0.8;
+
+  if (jac >= 0.72 || nearPrefix || headlineInSentence) {
+    if (!bodyTooThinAfterStrip(rest)) return rest;
+  }
+  return b;
+}
+
 /** Body: every sentence + final end use language full stop (. en/te, । Hindi only). */
 export function ensureBodyMark(body: string, lang?: string | null): string {
   const closer = defaultCloser(lang);
@@ -291,7 +404,8 @@ function trimBodyByGraphemes(headline: string, body: string, maxGraphemes: numbe
  * 1) soft whitespace-word ceiling
  * 2) hard combined graphemes ≤ maxGraphemes
  * 3) headline: meaning cut only (no forced end mark)
- * 4) body: language full stop (. / Hindi ।)
+ * 4) strip headline echo from body lead
+ * 5) body: language full stop (. / Hindi ।)
  */
 export function fitCardEdition(
   headline: string,
@@ -344,6 +458,7 @@ export function fitCardEdition(
   }
 
   h = polishHeadline(h);
+  b = stripHeadlineEchoFromBody(h, b);
   b = ensureBodyMark(b, lang);
 
   // Body seal may add 1 grapheme — trim body words then reseal if over.

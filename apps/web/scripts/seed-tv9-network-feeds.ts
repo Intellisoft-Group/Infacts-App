@@ -92,7 +92,7 @@ async function upsertOne(cfg: Tv9Feed, categoryId: string) {
     trusted: true,
     autoPublish: true,
     searchImageFallback: true,
-    pollMinutes: 15,
+    pollMinutes: 2,
   };
 
   const row = await prisma.sourceFeed.upsert({

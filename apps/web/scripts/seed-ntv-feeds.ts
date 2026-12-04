@@ -199,7 +199,7 @@ async function upsertPublisherAndFeeds() {
       // Card-only in Reader — never attach outbound "Read full story".
       attachSourceUrl: false,
       searchImageFallback: true,
-      pollMinutes: 15,
+      pollMinutes: 2,
     };
 
     const row = await prisma.sourceFeed.upsert({

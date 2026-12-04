@@ -94,33 +94,42 @@ Grey-cloud (DNS only) until Certbot succeeds; then optional orange proxy for des
    pm2 save && pm2 startup
    ```
 8. **Preflight:** `cd /var/www/infacts/apps/web && npm run check:launch`
-9. **Cron (Infacts paths only) — continuous drip:**
-   ```cron
-   # Go-live + push (~5 per language / min; PUBLISH_DUE_LIMIT × 5 langs)
-   * * * * * cd /var/www/infacts/apps/web && npm run jobs:publish-due >> /var/log/infacts-publish.log 2>&1
-   # Prepare PENDING → SCHEDULED now (60/run, every 2 min)
-   */2 * * * * cd /var/www/infacts/apps/web && npm run jobs:process-auto-content >> /var/log/infacts-auto.log 2>&1
-   # Fetch feeds (offset so it doesn't sync with process); age-gated + first-poll caps
-   7-59/15 * * * * cd /var/www/infacts/apps/web && npm run jobs:ingest-feeds >> /var/log/infacts-ingest.log 2>&1
+9. **Continuous feed pipeline (PM2) + publish safety cron:**
+
+   PM2 app **`infacts-pipeline`** loops ingest → summarize → publish (see `deploy/pm2/ecosystem.config.cjs`).  
+   Do **not** also run ingest/process crontab (double work + double Sarvam).
+
+   ```bash
+   pm2 start /var/www/infacts/deploy/pm2/ecosystem.config.cjs
+   pm2 save
+   pm2 logs infacts-pipeline --lines 50
    ```
 
-   **HTTP cron backup** (if CLI cron is flaky; set `CRON_SECRET` in `.env`):
+   Keep **publish-due** every minute as a safety net only:
+   ```cron
+   * * * * * cd /var/www/infacts/apps/web && npm run jobs:publish-due >> /var/log/infacts-publish.log 2>&1
+   ```
+
+   **HTTP backup** (publish only; set `CRON_SECRET` in `.env`):
    ```cron
    * * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" "https://api.infacts.net/api/v1/cron/publish-due" >/dev/null
-   */2 * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" "https://api.infacts.net/api/v1/cron/process-auto-content" >/dev/null
-   7-59/15 * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" "https://api.infacts.net/api/v1/cron/ingest-feeds" >/dev/null
    ```
-   Prefer **one** of CLI or HTTP for each job (not both), unless you want redundant runs.
 
-   Env knobs in `apps/web/.env` (rate = 5 **per language** / min):
+   Env knobs in `apps/web/.env`:
    ```
    PUBLISH_DUE_LIMIT=5
-   PROCESS_AUTO_LIMIT=60
+   FEED_INGEST_LIMIT=12
+   FEED_PROCESS_LIMIT=5
+   FEED_LOOP_BUSY_MS=3000
+   FEED_LOOP_IDLE_MS=15000
+   FEED_MIN_POLL_MINUTES=2
+   SARVAM_SOURCE_CHAR_CAP=900
    INGEST_MAX_AGE_HOURS=24
    INGEST_FIRST_POLL_CAP=20
    INGEST_CREATE_CAP=40
    ```
-   New autos use `scheduledAt=now`; consistency = minute cron × `PUBLISH_DUE_LIMIT` **per language** (up to ~25/min).  
+   Pipeline clamps active feeds to `FEED_MIN_POLL_MINUTES` on boot.  
+   New autos use `scheduledAt=now`; publish drip = pipeline ticks × `PUBLISH_DUE_LIMIT` **per language**.  
    Pull existing future backlog: `npm run jobs:reschedule-auto-drip -- --apply`.  
    Prove push: `npm run jobs:fcm-smoke` (needs `secrets/firebase-adminsdk.json` + Reader FcmToken rows).  
    Unstick false-sent: `npx tsx scripts/reset-false-sent-pushes.ts --apply` then `npm run jobs:publish-due`.

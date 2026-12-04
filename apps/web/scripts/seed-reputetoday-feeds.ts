@@ -144,7 +144,7 @@ async function upsertPublisherAndFeeds() {
       autoPublish: true,
       attachSourceUrl: true,
       searchImageFallback: true,
-      pollMinutes: 15,
+      pollMinutes: 2,
     };
 
     const row = await prisma.sourceFeed.upsert({

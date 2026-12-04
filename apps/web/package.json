@@ -16,6 +16,7 @@
     "jobs:publish-due": "tsx scripts/publish-due.ts",
     "smoke:ads": "tsx scripts/smoke-ads.ts",
     "jobs:ingest-feeds": "tsx scripts/ingest-feeds.ts",
+    "jobs:continuous-pipeline": "tsx scripts/continuous-pipeline.ts",
     "db:seed-oneindia-te": "tsx scripts/seed-oneindia-telugu-feeds.ts",
     "db:seed-nipunnews": "tsx scripts/seed-nipunnews-feeds.ts",
     "db:seed-ntv": "tsx scripts/seed-ntv-feeds.ts",

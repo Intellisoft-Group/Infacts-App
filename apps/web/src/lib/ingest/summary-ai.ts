@@ -68,6 +68,7 @@ const SYSTEM_PROMPT =
   `headline: punchy who/what (+ where if known); one clause; at least 6 words / ~40-85 graphemes; keep "Topic: rest" colons; no SEO/outlet name. ` +
   `Never return a 1-3 word headline or stub title. Do not worry about headline ending punctuation. ` +
   `body: meaningful summary — at least 12 words; sentence (1) who/what/where/when, (2) concrete outcome (number, verdict, action). ` +
+  `Never restate or open the body with the headline — add detail the headline does not already say. ` +
   `Never return a 1-3 word body. Prefer exact names/numbers from Article; one full outcome sentence beats two incomplete. ` +
   `Body end each sentence with . (English/Telugu) or । (Hindi only); never "..." or hanging clauses. ` +
   `headline+body ${CARD_TARGET_GRAPHEMES_MIN}-${MAX_CARD_GRAPHEMES} graphemes (aim ~${CARD_TARGET_GRAPHEMES_AIM}); never over ${MAX_CARD_GRAPHEMES}. ` +

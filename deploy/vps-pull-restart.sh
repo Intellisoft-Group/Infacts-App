@@ -6,17 +6,24 @@ git pull origin main
 cd apps/web
 npm ci
 npm run build
-pm2 restart infacts-web
 
-# Ensure CLI crons exist (idempotent append if missing)
+# Web + continuous feed pipeline
+pm2 startOrReload /var/www/infacts/deploy/pm2/ecosystem.config.cjs --update-env
+pm2 save
+
+# Publish-due cron stays as safety net only.
+# Ingest + process-auto are owned by PM2 infacts-pipeline — strip old cron lines.
 CRON_PUB='* * * * * cd /var/www/infacts/apps/web && npm run jobs:publish-due >> /var/log/infacts-publish.log 2>&1'
 CRON_PROC='*/2 * * * * cd /var/www/infacts/apps/web && npm run jobs:process-auto-content >> /var/log/infacts-auto.log 2>&1'
 CRON_ING='7-59/15 * * * * cd /var/www/infacts/apps/web && npm run jobs:ingest-feeds >> /var/log/infacts-ingest.log 2>&1'
 TMP=$(mktemp)
 crontab -l 2>/dev/null >"$TMP" || true
+# Drop legacy ingest/process crons (pipeline worker replaces them)
+grep -vxF "$CRON_PROC" "$TMP" >"${TMP}.2" || true
+mv "${TMP}.2" "$TMP"
+grep -vxF "$CRON_ING" "$TMP" >"${TMP}.2" || true
+mv "${TMP}.2" "$TMP"
 grep -Fqx "$CRON_PUB" "$TMP" || echo "$CRON_PUB" >>"$TMP"
-grep -Fqx "$CRON_PROC" "$TMP" || echo "$CRON_PROC" >>"$TMP"
-grep -Fqx "$CRON_ING" "$TMP" || echo "$CRON_ING" >>"$TMP"
 crontab "$TMP"
 rm -f "$TMP"
 
@@ -41,7 +48,7 @@ if ! grep -qE '^CRON_SECRET=.+' .env 2>/dev/null; then
   echo "CRON_SECRET=\"$SECRET\"" >> .env
   echo "CRON_SECRET generated — use for HTTP cron Authorization Bearer"
 fi
-# Mirror secret → token so crontab CLI jobs are allowed.
+# Mirror secret → token so crontab CLI jobs + pipeline worker are allowed.
 CRON_VAL=$(grep -E '^CRON_SECRET=' .env | head -1 | sed 's/^CRON_SECRET=//' | tr -d '"' | tr -d "'")
 if [[ -n "${CRON_VAL}" ]]; then
   if grep -qE '^CRON_JOB_TOKEN=' .env 2>/dev/null; then
@@ -49,10 +56,10 @@ if [[ -n "${CRON_VAL}" ]]; then
   else
     echo "CRON_JOB_TOKEN=\"${CRON_VAL}\"" >> .env
   fi
-  echo "CRON_JOB_TOKEN synced to CRON_SECRET (CLI cron jobs unblocked)"
+  echo "CRON_JOB_TOKEN synced to CRON_SECRET (CLI cron + pipeline unblocked)"
 fi
 
 npm run check:launch || true
 echo DEPLOY_OK
-echo "HTTP cron examples (after CRON_SECRET is set):"
-echo "  curl -fsS -H \"Authorization: Bearer \$CRON_SECRET\" https://api.infacts.net/api/v1/cron/publish-due"
+echo "Pipeline: pm2 logs infacts-pipeline --lines 50"
+echo "HTTP publish backup: curl -fsS -H \"Authorization: Bearer \$CRON_SECRET\" https://api.infacts.net/api/v1/cron/publish-due"
