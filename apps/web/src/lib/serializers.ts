@@ -8,6 +8,7 @@ import { stripInvisibleChars } from "./ingest/summary";
 import { readerHeroUrl } from "./ingest/images";
 import { publicMediaUrl } from "./media-url";
 import { wordCount } from "./api";
+import { normalizeLeadFields } from "./ad-creative";
 
 const locationPinInclude = {
   select: {
@@ -257,7 +258,7 @@ type AdCreativeLike = {
   whatsapp?: string;
   mapsUrl?: string;
   hours?: string;
-  fields?: string[];
+  fields?: unknown;
   consentText?: string;
   thankYou?: string;
 };
@@ -280,6 +281,10 @@ export function serializeAd(a: AdLike & { creative?: unknown }) {
     creative?.durationSec != null && Number.isFinite(Number(creative.durationSec))
       ? `${Math.round(Number(creative.durationSec))}s`
       : null;
+  const leadDefs = normalizeLeadFields(creative?.fields);
+  const leadFields = leadDefs.length
+    ? leadDefs.map((f) => ({ key: f.key, label: f.label, required: !!f.required }))
+    : null;
   return {
     id: a.id,
     kind: "sponsored" as const,
@@ -290,7 +295,9 @@ export function serializeAd(a: AdLike & { creative?: unknown }) {
     ctaLabel: a.ctaLabel ?? null,
     format: a.format ?? "SPONSORED_CARD",
     sponsor: a.sponsor ?? a.advertiser?.name ?? null,
-    creative: creative ?? null,
+    creative: creative
+      ? { ...creative, fields: leadDefs.length ? leadDefs : creative.fields }
+      : null,
     // Flat aliases for Reader FeedItem.fromJson
     tiles,
     duration,
@@ -299,7 +306,7 @@ export function serializeAd(a: AdLike & { creative?: unknown }) {
     whatsapp: creative?.whatsapp ?? null,
     mapsUrl: creative?.mapsUrl ?? null,
     hours: creative?.hours ?? null,
-    leadFields: creative?.fields ?? null,
+    leadFields,
     consentText: creative?.consentText ?? null,
     thankYou: creative?.thankYou ?? null,
     subline: creative?.hours ? `Sponsored · ${creative.hours}` : null,

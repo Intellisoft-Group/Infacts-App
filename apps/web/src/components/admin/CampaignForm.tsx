@@ -5,6 +5,8 @@ import { adminApi, call, csrfHeaders, useToast } from "./client";
 import type { Fld } from "./ResourceManager";
 import { PageHeader } from "./ui";
 import AdFeedPreview from "./AdFeedPreview";
+import LeadFieldsEditor, { defaultLeadFields } from "./LeadFieldsEditor";
+import type { LeadFieldDef } from "@/lib/ad-creative";
 
 export const FORMAT_LABEL: Record<string, string> = {
   SPONSORED_CARD: "Sponsored card",
@@ -87,11 +89,15 @@ export const CAMPAIGN_FIELDS: Fld[] = [
   },
   {
     key: "leadFields",
-    label: "Lead fields (comma-separated)",
+    label: "Lead fields JSON",
+    type: "json",
     full: true,
     showWhen: { key: "format", in: ["LEAD_FORM"] },
-    default: "name,phone",
-    help: "e.g. name,phone,email",
+    default: [
+      { key: "name", label: "Full name", required: true },
+      { key: "phone", label: "Mobile number", required: true },
+    ],
+    help: '[{"key":"name","label":"Full name","required":true},{"key":"phone","label":"Mobile number"}]',
   },
   {
     key: "consentText",
@@ -119,11 +125,11 @@ export const CAMPAIGN_FIELDS: Fld[] = [
 ];
 
 const PICKS: { id: string; name: string; price: string; upload: string; tint: string }[] = [
-  { id: "SPONSORED_CARD", name: "Sponsored card", price: "CPM · per 1,000 views", upload: "Upload image 1080×1920", tint: "#EFE6D8" },
-  { id: "VIDEO", name: "Video ad", price: "Per completed view", upload: "Upload poster; set video URL below", tint: "#D7E3F4" },
-  { id: "CAROUSEL", name: "Carousel", price: "CPC · per click", upload: "Upload cover; list 2–6 tiles below", tint: "#FCEFC7" },
-  { id: "LOCAL_BUSINESS", name: "Local business", price: "Per day per district", upload: "Upload shop photo; add phone / WhatsApp / maps", tint: "#FCEFC7" },
-  { id: "LEAD_FORM", name: "Lead form", price: "CPL · per lead", upload: "Upload image; choose lead fields", tint: "#E4F3F1" },
+  { id: "SPONSORED_CARD", name: "Sponsored card", price: "CPM · per 1,000 views", upload: "Full-bleed image 1080×1920", tint: "#EFE6D8" },
+  { id: "VIDEO", name: "Video ad", price: "Per completed view", upload: "Poster + video URL (plays in feed)", tint: "#D7E3F4" },
+  { id: "CAROUSEL", name: "Carousel", price: "CPC · per click", upload: "Cover + 2–6 shoppable tiles", tint: "#FCEFC7" },
+  { id: "LOCAL_BUSINESS", name: "Local business", price: "Per day per district", upload: "Shop photo + Call / WhatsApp / Maps", tint: "#FCEFC7" },
+  { id: "LEAD_FORM", name: "Lead form", price: "CPL · per lead", upload: "Image + customise fields to collect", tint: "#E4F3F1" },
 ];
 
 type Adv = { id: string; name: string };
@@ -157,10 +163,10 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
     whatsapp: "",
     mapsUrl: "",
     hours: "",
-    leadFields: "name,phone",
     consentText: "",
     thankYou: "",
   });
+  const [leadFields, setLeadFields] = useState<LeadFieldDef[]>(() => defaultLeadFields());
   const [tiles, setTiles] = useState<TileDraft[]>([
     { title: "", price: "", imageUrl: "", url: "" },
     { title: "", price: "", imageUrl: "", url: "" },
@@ -205,10 +211,7 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
         };
       case "LEAD_FORM":
         return {
-          fields: f.leadFields
-            .split(",")
-            .map((s) => s.trim().toLowerCase())
-            .filter(Boolean),
+          fields: leadFields,
           consentText: f.consentText.trim() || undefined,
           thankYou: f.thankYou.trim() || undefined,
         };
@@ -243,6 +246,9 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
     if (!f.advertiserId) return notify("Choose an advertiser", true);
     if (!f.name.trim()) return notify("Give the campaign a name", true);
     if (tooLong) return notify("Headline is over 80 characters", true);
+    if (f.format === "LEAD_FORM" && leadFields.length < 1) {
+      return notify("Add at least one lead field to collect", true);
+    }
     setBusy(status === "DRAFT" ? "draft" : "review");
     try {
       const creative = buildCreative();
@@ -287,7 +293,7 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
       whatsapp: f.whatsapp,
       mapsUrl: f.mapsUrl,
       hours: f.hours,
-      leadFields: f.leadFields,
+      leadFields,
       consentText: f.consentText,
     }),
     [
@@ -303,10 +309,10 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
       f.whatsapp,
       f.mapsUrl,
       f.hours,
-      f.leadFields,
       f.consentText,
       pick.tint,
       tiles,
+      leadFields,
     ],
   );
 
@@ -511,13 +517,15 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
 
               {f.format === "LEAD_FORM" && (
                 <>
-                  <label className="field full">
-                    <span className="label">Lead fields (comma-separated)</span>
-                    <input className="input" value={f.leadFields} onChange={(e) => set("leadFields", e.target.value)} placeholder="name,phone" />
-                  </label>
+                  <LeadFieldsEditor value={leadFields} onChange={setLeadFields} />
                   <label className="field full">
                     <span className="label">Consent text (optional)</span>
-                    <input className="input" value={f.consentText} onChange={(e) => set("consentText", e.target.value)} />
+                    <input
+                      className="input"
+                      value={f.consentText}
+                      onChange={(e) => set("consentText", e.target.value)}
+                      placeholder="Share my details with the advertiser for this offer only"
+                    />
                   </label>
                   <label className="field full">
                     <span className="label">Thank-you message</span>

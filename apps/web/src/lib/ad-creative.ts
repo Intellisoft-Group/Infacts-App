@@ -8,6 +8,12 @@ export type CarouselTile = {
   url?: string;
 };
 
+export type LeadFieldDef = {
+  key: string;
+  label: string;
+  required?: boolean;
+};
+
 export type AdCreative = {
   videoUrl?: string;
   durationSec?: number;
@@ -17,10 +23,69 @@ export type AdCreative = {
   whatsapp?: string;
   mapsUrl?: string;
   hours?: string;
-  fields?: string[];
+  /** Lead form collect fields — strings (legacy) or { key, label, required }. */
+  fields?: Array<string | LeadFieldDef>;
   consentText?: string;
   thankYou?: string;
 };
+
+export const LEAD_FIELD_PRESETS: LeadFieldDef[] = [
+  { key: "name", label: "Full name", required: true },
+  { key: "phone", label: "Mobile number", required: true },
+  { key: "email", label: "Email" },
+  { key: "city", label: "City" },
+  { key: "pincode", label: "PIN code" },
+  { key: "company", label: "Company / shop" },
+  { key: "whatsapp", label: "WhatsApp number" },
+  { key: "message", label: "Message" },
+];
+
+const PRESET_LABEL: Record<string, string> = Object.fromEntries(
+  LEAD_FIELD_PRESETS.map((p) => [p.key, p.label]),
+);
+
+export function slugLeadKey(label: string): string {
+  const s = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 32);
+  return s || "field";
+}
+
+/** Normalize creative.fields (legacy string[] or rich defs) into LeadFieldDef[]. */
+export function normalizeLeadFields(raw: unknown): LeadFieldDef[] {
+  if (!Array.isArray(raw)) return [];
+  const out: LeadFieldDef[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    let key = "";
+    let label = "";
+    let required = false;
+    if (typeof item === "string") {
+      key = item.trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_");
+      label = PRESET_LABEL[key] || key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    } else if (item && typeof item === "object" && !Array.isArray(item)) {
+      const o = item as Record<string, unknown>;
+      key = String(o.key ?? o.id ?? o.name ?? "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_]+/g, "_");
+      label = String(o.label ?? o.title ?? PRESET_LABEL[key] ?? key).trim();
+      required = o.required === true || o.required === "true";
+    }
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      key,
+      label: label || PRESET_LABEL[key] || key,
+      ...(required ? { required: true } : {}),
+    });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
 
 export function asCreative(raw: unknown): AdCreative {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
@@ -65,8 +130,8 @@ export function creativeLiveBlockReason(
       return null;
     }
     case "LEAD_FORM": {
-      const fields = Array.isArray(c.fields) ? c.fields.map(String).filter(Boolean) : [];
-      if (fields.length < 1) return "Lead form needs at least one field (e.g. name, phone) to go live";
+      const fields = normalizeLeadFields(c.fields);
+      if (fields.length < 1) return "Lead form needs at least one field to collect (e.g. name, phone)";
       return null;
     }
     default:
@@ -142,11 +207,14 @@ export function foldCreativeFromBody(
       break;
     case "LEAD_FORM":
       if (body.leadFields !== undefined) {
-        const raw = String(body.leadFields || "");
-        base.fields = raw
-          .split(",")
-          .map((s) => s.trim().toLowerCase())
-          .filter(Boolean);
+        let raw: unknown = body.leadFields;
+        if (typeof raw === "string") {
+          raw = raw
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+        }
+        base.fields = normalizeLeadFields(raw);
       }
       if (body.consentText !== undefined) {
         base.consentText = String(body.consentText || "").trim() || undefined;
@@ -174,7 +242,12 @@ export function flattenCampaignForEdit(row: Record<string, unknown>): Record<str
     whatsapp: c.whatsapp ?? "",
     mapsUrl: c.mapsUrl ?? "",
     hours: c.hours ?? "",
-    leadFields: Array.isArray(c.fields) ? c.fields.join(",") : "name,phone",
+    leadFields: normalizeLeadFields(c.fields).length
+      ? normalizeLeadFields(c.fields)
+      : [
+          { key: "name", label: "Full name", required: true },
+          { key: "phone", label: "Mobile number", required: true },
+        ],
     consentText: c.consentText ?? "",
     thankYou: c.thankYou ?? "",
     tiles: Array.isArray(c.tiles) ? c.tiles : [],

@@ -1,9 +1,10 @@
 "use client";
 import { useMemo, useState } from "react";
-import { creativeLiveBlockReason, flattenCampaignForEdit } from "@/lib/ad-creative";
+import { creativeLiveBlockReason, flattenCampaignForEdit, type LeadFieldDef } from "@/lib/ad-creative";
 import { adminApi, call, csrfHeaders, useToast } from "./client";
 import { FORMAT_LABEL } from "./CampaignForm";
 import AdFeedPreview from "./AdFeedPreview";
+import LeadFieldsEditor, { parseLeadFieldsState } from "./LeadFieldsEditor";
 
 type TileDraft = { title: string; price: string; imageUrl: string; url: string };
 
@@ -53,10 +54,10 @@ export default function CampaignEditForm({
     whatsapp: String(flat.whatsapp ?? ""),
     mapsUrl: String(flat.mapsUrl ?? ""),
     hours: String(flat.hours ?? ""),
-    leadFields: String(flat.leadFields ?? "name,phone"),
     consentText: String(flat.consentText ?? ""),
     thankYou: String(flat.thankYou ?? ""),
   });
+  const [leadFields, setLeadFields] = useState<LeadFieldDef[]>(() => parseLeadFieldsState(flat.leadFields));
   const [tiles, setTiles] = useState<TileDraft[]>(() => {
     const raw = Array.isArray(flat.tiles) ? flat.tiles : [];
     const mapped = raw.map((t: { title?: string; name?: string; price?: string; imageUrl?: string; url?: string }) => ({
@@ -85,10 +86,7 @@ export default function CampaignEditForm({
         whatsapp: f.whatsapp,
         mapsUrl: f.mapsUrl,
         hours: f.hours,
-        fields: f.leadFields
-          .split(",")
-          .map((s) => s.trim().toLowerCase())
-          .filter(Boolean),
+        fields: leadFields,
         consentText: f.consentText,
         thankYou: f.thankYou,
       }, {
@@ -96,7 +94,7 @@ export default function CampaignEditForm({
         imageUrl: f.imageUrl,
         ctaUrl: f.ctaUrl,
       }),
-    [f, tiles],
+    [f, tiles, leadFields],
   );
 
   async function upload(file: File) {
@@ -146,7 +144,7 @@ export default function CampaignEditForm({
         whatsapp: f.whatsapp,
         mapsUrl: f.mapsUrl,
         hours: f.hours,
-        leadFields: f.leadFields,
+        leadFields,
         consentText: f.consentText,
         thankYou: f.thankYou,
         tiles: tiles
@@ -187,7 +185,7 @@ export default function CampaignEditForm({
     whatsapp: f.whatsapp,
     mapsUrl: f.mapsUrl,
     hours: f.hours,
-    leadFields: f.leadFields,
+    leadFields,
     consentText: f.consentText,
   };
 
@@ -374,13 +372,15 @@ export default function CampaignEditForm({
 
           {f.format === "LEAD_FORM" && (
             <>
-              <label className="field full">
-                <span className="label">Lead fields (comma-separated)</span>
-                <input className="input" value={f.leadFields} onChange={(e) => set("leadFields", e.target.value)} />
-              </label>
+              <LeadFieldsEditor value={leadFields} onChange={setLeadFields} />
               <label className="field full">
                 <span className="label">Consent text</span>
-                <input className="input" value={f.consentText} onChange={(e) => set("consentText", e.target.value)} />
+                <input
+                  className="input"
+                  value={f.consentText}
+                  onChange={(e) => set("consentText", e.target.value)}
+                  placeholder="Share my details with the advertiser for this offer only"
+                />
               </label>
               <label className="field full">
                 <span className="label">Thank-you</span>

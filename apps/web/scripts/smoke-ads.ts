@@ -104,7 +104,10 @@ async function main() {
       throw new Error("CAROUSEL missing tiles");
     }
     if (s.format === "LOCAL_BUSINESS" && !payload.phone) throw new Error("LOCAL missing phone");
-    if (s.format === "LEAD_FORM" && !payload.leadFields?.length) throw new Error("LEAD missing fields");
+    if (s.format === "LEAD_FORM") {
+      const lf = payload.leadFields as unknown;
+      if (!Array.isArray(lf) || lf.length < 1) throw new Error("LEAD missing fields");
+    }
   }
 
   console.log(`[smoke-ads] FEED_AD_FORMATS=${FEED_AD_FORMATS.join(",")}`);

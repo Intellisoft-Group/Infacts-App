@@ -1,5 +1,5 @@
 import { prisma } from "./prisma";
-import { asCreative } from "./ad-creative";
+import { asCreative, normalizeLeadFields } from "./ad-creative";
 import { ApiError } from "./http";
 
 export { foldCreativeFromBody, flattenCampaignForEdit } from "./ad-creative";
@@ -40,15 +40,13 @@ export async function submitAdLead(
   if (campaign.format !== "LEAD_FORM") throw new ApiError("Not a lead-form ad", 422);
 
   const creative = asCreative(campaign.creative);
-  const allowed = new Set(
-    (Array.isArray(creative.fields) ? creative.fields : ["name", "phone"]).map((f) =>
-      String(f).trim().toLowerCase(),
-    ),
-  );
+  const defs = normalizeLeadFields(creative.fields);
+  const allowed = new Set(defs.map((f) => f.key));
   if (allowed.size === 0) {
     allowed.add("name");
     allowed.add("phone");
   }
+  const required = new Set(defs.filter((f) => f.required).map((f) => f.key));
 
   const bodyLower: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(body)) {
@@ -59,6 +57,12 @@ export async function submitAdLead(
     const v = bodyLower[key];
     if (v == null || String(v).trim() === "") continue;
     payload[key] = String(v).trim().slice(0, 200);
+  }
+  for (const key of required) {
+    if (!payload[key]) {
+      const label = defs.find((d) => d.key === key)?.label || key;
+      throw new ApiError(`${label} is required`, 422);
+    }
   }
   if (Object.keys(payload).length === 0) {
     throw new ApiError("Lead fields required", 422);

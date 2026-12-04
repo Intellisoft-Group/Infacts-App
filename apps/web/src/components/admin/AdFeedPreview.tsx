@@ -1,3 +1,5 @@
+import { normalizeLeadFields, type LeadFieldDef } from "@/lib/ad-creative";
+
 /**
  * Desk LIVE FEED PREVIEW — pixel-faithful to Reader `AdCard`:
  * full-bleed media edge-to-edge in the phone shell; copy/CTA overlaid.
@@ -19,7 +21,7 @@ export type AdFeedPreviewProps = {
   whatsapp?: string;
   mapsUrl?: string;
   hours?: string;
-  leadFields?: string;
+  leadFields?: string | LeadFieldDef[];
   consentText?: string;
 };
 
@@ -53,11 +55,11 @@ export default function AdFeedPreview(p: AdFeedPreviewProps) {
     (p.sponsor || "Advertiser").replace(/^Sponsored\s*·\s*/i, "").trim() || "Advertiser";
   const initial = sponsor.charAt(0).toUpperCase() || "A";
   const tiles = (p.tiles || []).filter((t) => t.title.trim()).slice(0, 6);
-  const fields = (p.leadFields || "name,phone")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(0, 4);
+  const fields = normalizeLeadFields(
+    typeof p.leadFields === "string"
+      ? p.leadFields.split(",").map((s) => s.trim()).filter(Boolean)
+      : p.leadFields,
+  ).slice(0, 4);
   const showBody = p.format !== "CAROUSEL" && body.length > 0;
   const showCta = p.format !== "LOCAL_BUSINESS" && p.format !== "LEAD_FORM";
   const isVideo = p.format === "VIDEO";
@@ -135,9 +137,16 @@ export default function AdFeedPreview(p: AdFeedPreviewProps) {
 
         {p.format === "LEAD_FORM" ? (
           <div className="ad-preview-lead">
-            {(fields.length ? fields : ["name", "phone"]).map((field) => (
-              <span key={field} className="ad-preview-lead-field">
-                {field}
+            {(fields.length
+              ? fields
+              : [
+                  { key: "name", label: "Full name" },
+                  { key: "phone", label: "Mobile number" },
+                ]
+            ).map((field) => (
+              <span key={field.key} className="ad-preview-lead-field">
+                {field.label}
+                {field.required ? " *" : ""}
               </span>
             ))}
             {p.consentText ? <p className="ad-preview-consent">{p.consentText}</p> : null}
