@@ -185,6 +185,7 @@ export function serializeStory(
       const fitted = fitCardEdition(
         stripInvisibleChars(e.headline),
         stripInvisibleChars(e.body),
+        { language: e.language },
       );
       return {
         language: e.language,

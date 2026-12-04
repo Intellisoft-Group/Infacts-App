@@ -1,10 +1,13 @@
 import {
   CARD_TARGET_GRAPHEMES_AIM,
   CARD_TARGET_GRAPHEMES_MIN,
+  combinedGraphemeLength,
   fitCardEdition,
+  graphemeLength,
   MAX_CARD_GRAPHEMES,
   MAX_CARD_WORDS,
 } from "../card-budget";
+import { isNativeCard } from "./language-match";
 import { scrubSourceText } from "./summary";
 
 export type PunchySummary = {
@@ -18,7 +21,8 @@ export type PunchySummary = {
   /** Source looks like fabricated / AI junk, not real reportable news. */
   fabricated: boolean;
   category: string | null;
-  method: "sarvam_v1";
+  /** sarvam_v1 = paid rewrite; local_fit = free short-card path (no API). */
+  method: "sarvam_v1" | "local_fit";
 };
 
 export type PunchySummaryResult =
@@ -28,12 +32,12 @@ export type PunchySummaryResult =
 const SARVAM_CHAT_URL = "https://api.sarvam.ai/v1/chat/completions";
 
 /**
- * Article excerpt sent to Sarvam (default 1100).
+ * Article excerpt sent to Sarvam (default 900 — leaner input ₹ vs old 1100).
  * Lead + place/outcome sentences are packed first — who/what/where at lower input cost.
  */
 function sourceCharCap() {
-  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || 1100);
-  if (!Number.isFinite(raw) || raw <= 0) return 1100;
+  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || 900);
+  if (!Number.isFinite(raw) || raw <= 0) return 900;
   return Math.min(8000, Math.floor(raw));
 }
 const TITLE_CHAR_CAP = 140;
@@ -53,7 +57,7 @@ const OUTCOME_CUE =
 
 /**
  * Static system prompt — keep unchanging so Sarvam can cache the prefix (₹0.25/1M).
- * Per-story language, candidates, title, and excerpt go in the user message.
+ * Focus: denser who/what/where/outcome cards. Body full-stop sealed locally (free).
  * Duplicate detection is local (pipeline) — not billed into this prompt.
  */
 const SYSTEM_PROMPT =
@@ -61,11 +65,11 @@ const SYSTEM_PROMPT =
   `{"headline":"...","body":"...","places":["..."],"primaryPlace":"...","national":false,"fabricated":false}. ` +
   `Language = user Lang only (native script when that language uses one). ` +
   `Facts only from Article — never invent people, quotes, numbers, places, or outcomes. ` +
-  `headline: ONE complete sentence (first period/danda only); who/what (+ where if known); ~70-85 graphemes; no second sentence. ` +
-  `body: 1–2 complete sentences — (1) who/what/where, (2) concrete outcome (number, verdict, action). ` +
-  `If tight, one full sentence beats two incomplete; drop color/quotes before dropping the outcome. ` +
-  `End on period/danda; never a hanging clause or "...". ` +
-  `Exact names/numbers; no outlet name, breaking, read-more, SEO, or padding. ` +
+  `headline: punchy who/what (+ where if known); one clause; at least 6 words / ~40-85 graphemes; keep "Topic: rest" colons; no SEO/outlet name. ` +
+  `Never return a 1-3 word headline or stub title. Do not worry about headline ending punctuation. ` +
+  `body: meaningful summary — at least 12 words; sentence (1) who/what/where/when, (2) concrete outcome (number, verdict, action). ` +
+  `Never return a 1-3 word body. Prefer exact names/numbers from Article; one full outcome sentence beats two incomplete. ` +
+  `Body end each sentence with . (English/Telugu) or । (Hindi only); never "..." or hanging clauses. ` +
   `headline+body ${CARD_TARGET_GRAPHEMES_MIN}-${MAX_CARD_GRAPHEMES} graphemes (aim ~${CARD_TARGET_GRAPHEMES_AIM}); never over ${MAX_CARD_GRAPHEMES}. ` +
   `places: 0-3, most-specific first; prefer exact Places spellings. ` +
   `primaryPlace: main place (locality>mandal>district>state); if a Places name appears in Title/Article, use that exact most-specific one. ` +
@@ -74,31 +78,44 @@ const SYSTEM_PROMPT =
   `fabricated: true for fake/AI junk, rumor, or astrology filler; else false.`;
 
 /**
- * Pack lead sentences first; add at most one high-value place/number/outcome follow-on.
+ * Pack lead + high-signal follow-ons under cap (better summary signal, same ₹).
+ * Scores by title overlap, places, digits, and outcome cues.
  */
-function packExcerpt(body: string, cap: number, candidates: string[]): string {
+function packExcerpt(
+  body: string,
+  cap: number,
+  candidates: string[],
+  title = "",
+): string {
   const text = scrubSourceText(body || "").replace(/\s+/g, " ").trim();
   if (!text) return "";
   if (text.length <= cap) return text;
 
   const paras = text.split(/(?<=[.!?।॥])\s+/).filter(Boolean);
   const candLower = candidates.map((c) => c.toLowerCase()).filter((c) => c.length >= 2);
+  const titleTok = scrubSourceText(title)
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((t) => t.length >= 3)
+    .slice(0, 12);
 
   const score = (p: string) => {
     const pl = p.toLowerCase();
     let s = 0;
     if (/\d/.test(p)) s += 3;
-    if (OUTCOME_CUE.test(p)) s += 3;
+    if (OUTCOME_CUE.test(p)) s += 4;
     for (const c of candLower) if (pl.includes(c)) s += 3;
+    for (const t of titleTok) if (pl.includes(t)) s += 2;
     if (p.length >= 40 && p.length <= 220) s += 1;
     return s;
   };
 
-  const leadBudget = Math.floor(cap * 0.55);
+  // Slightly more lead for who/what; still within same char cap.
+  const leadBudget = Math.floor(cap * 0.6);
   let lead = "";
   for (const p of paras) {
     const next = lead ? `${lead} ${p}` : p;
-    if (next.length > leadBudget && lead.length >= Math.min(240, Math.floor(cap * 0.3))) {
+    if (next.length > leadBudget && lead.length >= Math.min(220, Math.floor(cap * 0.28))) {
       break;
     }
     lead = next;
@@ -117,15 +134,16 @@ function packExcerpt(body: string, cap: number, candidates: string[]): string {
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s);
 
-  // One follow-on when lead is already substantial; at most two only if lead is short.
-  const maxAdd = lead.length >= 800 ? 1 : 2;
+  // Cap follow-ons: 1 if lead is rich, else 2 — denser signal, not more billable chars.
+  const maxAdd = lead.length >= Math.floor(cap * 0.7) ? 1 : 2;
   let packed = lead;
   let added = 0;
   for (const { p } of ranked) {
     const pl = p.toLowerCase();
     const newPlace = candLower.some((c) => pl.includes(c) && !leadLower.includes(c));
     const hasOutcome = OUTCOME_CUE.test(p) || /\d/.test(p);
-    if (!newPlace && !hasOutcome && added >= 1) continue;
+    const titleHit = titleTok.some((t) => pl.includes(t) && !leadLower.includes(t));
+    if (!newPlace && !hasOutcome && !titleHit && added >= 1) continue;
     const next = `${packed} ${p}`;
     if (next.length > cap) continue;
     packed = next;
@@ -140,6 +158,49 @@ const LANG_LABEL: Record<string, string> = {
   te: "Telugu",
   hi: "Hindi",
 };
+
+function whitespaceWords(text: string): number {
+  return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+/**
+ * Reject stub cards (old bug: 1–3 word headline/body).
+ * Uses word count + graphemes so Indic short lines are caught too.
+ */
+export function isThinCard(headline: string, body: string): boolean {
+  const h = headline.trim();
+  const b = body.trim();
+  if (!h || !b) return true;
+  const hw = whitespaceWords(h);
+  const bw = whitespaceWords(b);
+  if (hw <= 3 || bw <= 3) return true;
+  if (hw < 5 && graphemeLength(h) < 28) return true;
+  if (bw < 10 && graphemeLength(b) < 70) return true;
+  if (combinedGraphemeLength(h, b) < 140) return true;
+  return false;
+}
+
+/** Free salvage when Sarvam returns a stub — fit title + lead locally (no second API bill). */
+function salvageCardFromSource(input: {
+  language: string;
+  title: string;
+  body: string;
+  candidates: string[];
+}): { headline: string; body: string } | null {
+  const language = (input.language || "en").toLowerCase();
+  const title = scrubSourceText(input.title || "");
+  const packed = packExcerpt(input.body || "", sourceCharCap(), input.candidates, title);
+  if (!title || packed.length < 80) return null;
+  const fitted = fitCardEdition(title, packed, {
+    maxWords: MAX_CARD_WORDS,
+    maxGraphemes: MAX_CARD_GRAPHEMES,
+    language,
+  });
+  if (!fitted.headline || !fitted.body) return null;
+  if (!isNativeCard(language, fitted.headline, fitted.body)) return null;
+  if (isThinCard(fitted.headline, fitted.body)) return null;
+  return fitted;
+}
 
 type SarvamCardJson = {
   headline?: string;
@@ -281,7 +342,7 @@ async function summarizeWithSarvam(input: {
     .map((p) => scrubSourceText(String(p ?? "")).trim())
     .filter((p) => p.length >= 2)
     .slice(0, CANDIDATE_PLACE_CAP);
-  const source = packExcerpt(input.body || "", sourceCharCap(), candidates);
+  const source = packExcerpt(input.body || "", sourceCharCap(), candidates, title);
   if (!source && !title) return { error: "empty source text" };
 
   const maxChars = MAX_CARD_GRAPHEMES;
@@ -292,7 +353,7 @@ async function summarizeWithSarvam(input: {
 
   const callOnce = async (
     articleText: string,
-  ): Promise<SarvamCardResult | { error: string; empty?: boolean }> => {
+  ): Promise<SarvamCardResult | { error: string; empty?: boolean; thin?: boolean }> => {
     const userMsg =
       `Lang: ${langName}\n` +
       placesLine +
@@ -361,7 +422,16 @@ async function summarizeWithSarvam(input: {
       const { headline, body } = fitCardEdition(rawHeadline, rawBody, {
         maxWords: MAX_CARD_WORDS,
         maxGraphemes: maxChars,
+        language: lang,
       });
+      if (isThinCard(headline, body)) {
+        console.error(
+          "[sarvam] thin card rejected",
+          `h_words=${whitespaceWords(headline)} b_words=${whitespaceWords(body)}`,
+          headline.slice(0, 40),
+        );
+        return { error: "sarvam thin card", thin: true };
+      }
       const places = normalizePlaces(parsed?.places, candidates);
       const sourceBlob = `${title}\n${articleText}`;
       const placeNorm = normalizePrimaryPlace(
@@ -398,20 +468,96 @@ async function summarizeWithSarvam(input: {
     }
   };
 
+  const finishWithSalvage = (reason: string): SarvamCardResult | { error: string } => {
+    const salvaged = salvageCardFromSource({
+      language: lang,
+      title,
+      body: input.body || "",
+      candidates,
+    });
+    if (salvaged) {
+      console.info(`[sarvam] salvaged thin/empty via local_fit (${reason})`);
+      return {
+        headline: salvaged.headline,
+        body: salvaged.body,
+        places: [],
+        primaryPlace: null,
+        national: true,
+        duplicate: false,
+        fabricated: false,
+      };
+    }
+    return { error: reason };
+  };
+
   const first = await callOnce(source || title);
   if (!("error" in first)) return first;
-  // One retry only on empty content, with a shorter excerpt (avoid double full-price bill).
+
+  // Thin stub → free local salvage (no second Sarvam bill).
+  if ("thin" in first && first.thin) {
+    return finishWithSalvage(first.error);
+  }
+
+  // One paid retry only on empty content, with a shorter excerpt.
   if (first.empty && (source || "").length > 700) {
-    const shorter = packExcerpt(input.body || "", Math.min(700, sourceCharCap()), candidates);
+    const shorter = packExcerpt(input.body || "", Math.min(700, sourceCharCap()), candidates, title);
     const second = await callOnce(shorter || title);
     if (!("error" in second)) return second;
-    return { error: second.error };
+    if ("thin" in second && second.thin) {
+      return finishWithSalvage(second.error);
+    }
+    return finishWithSalvage(second.error);
   }
   return { error: first.error };
 }
 
 /**
- * Punchy same-language Infacts card via Sarvam-105b only (no local/heuristic fallback).
+ * Free path: short native RSS that already fits a complete card — skip Sarvam ₹.
+ * Conservative gates so we don't publish thin or wrong-script cards.
+ */
+function tryLocalCardFit(input: {
+  language: string;
+  title: string;
+  body: string;
+}): PunchySummary | null {
+  const language = (input.language || "en").toLowerCase();
+  const title = scrubSourceText(input.title || "");
+  const body = scrubSourceText(input.body || "");
+  if (!title || body.length < 80) return null;
+  // Only skip API when source is already compact (otherwise Sarvam adds value).
+  if (body.length > 520) return null;
+
+  const { headline, body: cardBody } = fitCardEdition(title, body, {
+    maxWords: MAX_CARD_WORDS,
+    maxGraphemes: MAX_CARD_GRAPHEMES,
+    language,
+  });
+  if (!headline || !cardBody) return null;
+  if (!isNativeCard(language, headline, cardBody)) return null;
+  if (isThinCard(headline, cardBody)) return null;
+  if (graphemeLength(headline) < 28) return null;
+  if (graphemeLength(cardBody) < 70) return null;
+  const combined = combinedGraphemeLength(headline, cardBody);
+  // Enough meaning for a card, within hard cap.
+  if (combined < 180 || combined > MAX_CARD_GRAPHEMES) return null;
+
+  return {
+    headline,
+    body: cardBody,
+    places: [],
+    primaryPlace: null,
+    national: true,
+    duplicate: false,
+    fabricated: false,
+    category: null,
+    method: "local_fit",
+  };
+}
+
+/**
+ * Punchy same-language Infacts card.
+ * Prefer free local_fit for short complete native copy; else one Sarvam call.
+ * Body full-stop sealed in fitCardEdition (no extra API); headline not force-punctuated.
  */
 export async function buildPunchySummary(input: {
   language: string;
@@ -422,10 +568,20 @@ export async function buildPunchySummary(input: {
   candidatePlaces?: string[];
 }): Promise<PunchySummaryResult> {
   const language = (input.language || "en").toLowerCase();
+  const body = input.body || input.summary || "";
+
+  const local = tryLocalCardFit({ language, title: input.title, body });
+  if (local) {
+    console.info(
+      `[summarize] local_fit lang=${language} chars=${combinedGraphemeLength(local.headline, local.body)}`,
+    );
+    return { ok: true, summary: local };
+  }
+
   const ai = await summarizeWithSarvam({
     language,
     title: input.title,
-    body: input.body || input.summary || "",
+    body,
     candidatePlaces: input.candidatePlaces,
   });
   if ("error" in ai) {

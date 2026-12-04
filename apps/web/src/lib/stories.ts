@@ -29,6 +29,7 @@ export function cleanEditions(input: unknown): { language: string; headline: str
     const fitted = fitCardEdition(headline, body, {
       maxWords: MAX_CARD_WORDS,
       maxGraphemes: MAX_CARD_GRAPHEMES,
+      language,
     });
     headline = fitted.headline;
     body = fitted.body;

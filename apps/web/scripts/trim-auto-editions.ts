@@ -43,6 +43,7 @@ async function main() {
     const next = fitCardEdition(row.headline, row.body, {
       maxWords: MAX_CARD_WORDS,
       maxGraphemes: MAX_CARD_GRAPHEMES,
+      language: row.language,
     });
     const after = combinedGraphemeLength(next.headline, next.body);
     console.log(
