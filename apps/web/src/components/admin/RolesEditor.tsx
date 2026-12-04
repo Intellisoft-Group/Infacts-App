@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -145,7 +145,7 @@ export default function RolesEditor({ roles, areas, canEdit, initialRole }: { ro
         title="Roles & permissions"
         subtitle={`${roles.length} roles · ${areas.length} areas`}
       >
-        <Link href={`/admin/access-views?role=${encodeURIComponent(sel.name)}`} className="btn">
+        <Link href={`/desk/access-views?role=${encodeURIComponent(sel.name)}`} className="btn">
           View dashboard as this role
         </Link>
         {canEdit && (

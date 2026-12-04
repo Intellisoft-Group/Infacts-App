@@ -98,6 +98,13 @@ function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: () =
   return <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} className="switch" onClick={onChange} />;
 }
 
+export type SourceOrigin = {
+  label: string;
+  language?: string | null;
+  feedUrl?: string | null;
+  articleUrl?: string | null;
+};
+
 export default function PostEditor({
   story,
   categories,
@@ -108,6 +115,7 @@ export default function PostEditor({
   userCounts,
   totalReaders,
   preferredLang,
+  sourceOrigin,
 }: {
   story: EditorStory;
   categories: { id: string; nameEn: string }[];
@@ -122,6 +130,8 @@ export default function PostEditor({
   totalReaders: number;
   /** Source feed language — editor opens here for RSS articles */
   preferredLang?: string | null;
+  /** Read-only automation / desk provenance for edit screen */
+  sourceOrigin?: SourceOrigin | null;
 }) {
   const router = useRouter();
   const { notify, toastNode } = useToast();
@@ -183,16 +193,6 @@ export default function PostEditor({
   const reachInfo = useMemo(() => {
     const langs = s.editions.filter((e) => e.headline || e.body).map((e) => LANGS.find((l) => l.code === e.language)?.name ?? e.language);
     const langTxt = langs.length ? langs.join(" + ") : "English";
-    const unitOf = (level: string) =>
-      level === "STATE"
-        ? ""
-        : level === "DISTRICT"
-          ? " district"
-          : level === "MANDAL"
-            ? " mandal"
-            : level === "LOCALITY"
-              ? ` ${levelLabel("LOCALITY").toLowerCase()}`
-              : "";
     const loc =
       s.reach === "LOCAL"
         ? townSel ?? mandalSel ?? districtSel ?? stateSel
@@ -203,7 +203,10 @@ export default function PostEditor({
             : null;
     if (s.reach === "NATIONAL") return { n: totalReaders, who: "Every reader · all languages" };
     if (!loc) return { n: 0, who: "Pick a location to see reach" };
-    const who = s.reach === "STATE" ? `All of ${loc.name} · ${langTxt}` : `${loc.name}${unitOf(loc.level)} · ${langTxt}`;
+    const who =
+      s.reach === "STATE"
+        ? `All of ${loc.name} · ${langTxt}`
+        : `${loc.name} · ${levelLabel(loc.level)} · ${langTxt}`;
     return { n: readersUnder(loc.id), who };
   }, [s.reach, s.editions, townSel, mandalSel, districtSel, stateSel, readersUnder, totalReaders]);
   const reachLabel = REACH.find((r) => r.value === s.reach)?.label ?? "Local";
@@ -247,7 +250,7 @@ export default function PostEditor({
       } else {
         const r = await call<{ id: string }>("POST", "/api/v1/admin/stories", payload);
         notify("Story created");
-        router.replace(`/admin/posts/${r.id}`);
+        router.replace(`/desk/posts/${r.id}`);
       }
     } catch (e) {
       setErr((e as Error).message);
@@ -262,6 +265,7 @@ export default function PostEditor({
     try {
       const fd = new FormData();
       fd.append("file", file);
+      if (s.id) fd.append("storyId", s.id);
       const res = await fetch("/api/v1/admin/media", {
         method: "POST",
         body: fd,
@@ -279,15 +283,15 @@ export default function PostEditor({
     }
   }
 
-  async function duplicates() {
-    const q = cur.headline.trim().split(/\s+/).slice(0, 3).join(" ");
-    if (!q) return notify("Add a headline first", true);
+  async function removeCover() {
+    const prev = s.heroUrl;
+    set("heroUrl", "");
+    if (!s.id || !prev) return;
+    // Persist clear so server can purge Bunny; keep UI snappy.
     try {
-      const r = await call<{ items: { id: string; editions: { headline: string }[] }[] }>("GET", `/api/v1/admin/stories?q=${encodeURIComponent(q)}&limit=5`);
-      const others = r.items.filter((i) => i.id !== s.id);
-      notify(others.length ? `Possible duplicates: ${others.map((o) => o.editions[0]?.headline ?? o.id).slice(0, 2).join(" · ")}` : "No similar story found");
-    } catch (e) {
-      notify((e as Error).message, true);
+      await call("PATCH", `/api/v1/admin/stories/${s.id}`, { heroUrl: null });
+    } catch {
+      /* save later still clears */
     }
   }
 
@@ -304,7 +308,7 @@ export default function PostEditor({
       <PageHeader
         title={isNew ? "Create post" : "Edit post"}
         crumb={[
-          { label: "News articles", href: "/admin/posts" },
+          { label: "News articles", href: "/desk/posts" },
           { label: isNew ? "New article" : s.id ? `Article ${s.id.slice(-6)}` : "Article" },
         ]}
       >
@@ -442,27 +446,6 @@ export default function PostEditor({
                   Trim {words - MAX_WORDS} word(s) (soft ceiling {MAX_WORDS}).
                 </div>
               )}
-              <div className="actions" style={{ gap: 8, marginTop: 8 }}>
-                {lang !== "en" && (
-                  <button
-                    type="button"
-                    className="btn sm"
-                    style={{ fontSize: 12.5 }}
-                    disabled={locked || !ed("en")?.headline}
-                    onClick={() => {
-                      const en = ed("en");
-                      if (!en) return;
-                      setEdition({ headline: en.headline, body: en.body });
-                      notify("Copied English into this language — edit the translation");
-                    }}
-                  >
-                    Copy from English
-                  </button>
-                )}
-                <button type="button" className="btn sm" style={{ fontSize: 12.5 }} onClick={duplicates}>
-                  Find duplicates
-                </button>
-              </div>
             </div>
 
             <div>
@@ -478,7 +461,7 @@ export default function PostEditor({
                       referrerPolicy="no-referrer"
                     />
                     {!locked && (
-                      <button type="button" className="btn xs" onClick={() => set("heroUrl", "")}>
+                      <button type="button" className="btn xs" onClick={() => void removeCover()}>
                         Remove image
                       </button>
                     )}
@@ -608,6 +591,48 @@ export default function PostEditor({
               <label className="label">Video link (optional)</label>
               <input className="input" style={{ height: 44 }} disabled={locked} value={s.videoUrl} onChange={(e) => set("videoUrl", e.target.value)} placeholder="https://" />
             </div>
+            {sourceOrigin && (
+              <div
+                style={{
+                  gridColumn: "1 / -1",
+                  padding: "12px 14px",
+                  borderRadius: 10,
+                  background: "var(--grey-50, #f6f7f8)",
+                  border: "1px solid var(--grey-200, #e5e7eb)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "6px 12px", fontSize: 13.5 }}>
+                  <span style={{ color: "var(--grey-600)", fontWeight: 600 }}>Source feed</span>
+                  <span style={{ fontWeight: 600 }}>{sourceOrigin.label}</span>
+                  {sourceOrigin.language ? (
+                    <span style={{ color: "var(--grey-600)", textTransform: "uppercase", fontSize: 12 }}>{sourceOrigin.language}</span>
+                  ) : null}
+                  {sourceOrigin.feedUrl ? (
+                    <a href={sourceOrigin.feedUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12.5 }}>
+                      Feed URL ↗
+                    </a>
+                  ) : null}
+                </div>
+                {sourceOrigin.articleUrl ? (
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "6px 10px", fontSize: 13.5 }}>
+                    <span style={{ color: "var(--grey-600)", fontWeight: 600 }}>Original article</span>
+                    <a
+                      href={sourceOrigin.articleUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ wordBreak: "break-all", lineHeight: 1.35 }}
+                    >
+                      {sourceOrigin.articleUrl}
+                    </a>
+                  </div>
+                ) : (
+                  <span className="help">No original article URL on this story.</span>
+                )}
+              </div>
+            )}
             <div style={{ gridColumn: "1 / -1" }}>
               <label className="label">Source link (optional — Read full story)</label>
               <input className="input" style={{ height: 44 }} disabled={locked} value={s.sourceUrl} onChange={(e) => set("sourceUrl", e.target.value)} placeholder="https://" />

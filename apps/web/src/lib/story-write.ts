@@ -100,6 +100,10 @@ export async function applyStoryWrite(id: string | null, b: Body, ctx: StaffCont
     }
   }
 
+  const prevHero = existing?.heroUrl ?? null;
+  const nextHero =
+    b.heroUrl !== undefined ? (typeof b.heroUrl === "string" && b.heroUrl.trim() ? b.heroUrl.trim() : null) : prevHero;
+
   const storyId = await prisma.$transaction(async (tx) => {
     let sid = id;
     if (!sid) {
@@ -123,6 +127,16 @@ export async function applyStoryWrite(id: string | null, b: Body, ctx: StaffCont
     }
     return sid;
   });
+
+  // Cover cleared or replaced — remove old Bunny/local objects linked to this story.
+  if (id && prevHero && prevHero !== nextHero) {
+    const { purgeStoryMedia } = await import("./media-cleanup");
+    await purgeStoryMedia({ storyId, url: prevHero }).catch(() => {});
+    // Also purge other story-linked heroes when cover was cleared entirely.
+    if (!nextHero) {
+      await purgeStoryMedia({ storyId }).catch(() => {});
+    }
+  }
 
   if (becamePublished) {
     await afterPublish(storyId).catch((e) => {

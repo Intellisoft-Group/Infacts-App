@@ -28,8 +28,23 @@ export const GET = wrap<Ctx>(async (req, { params }) => {
   if (q && res.search?.length) {
     and.push({ OR: res.search.map((f) => ({ [f]: { contains: q, mode: "insensitive" } })) });
   }
-  // Media library type chips (image / video / audio)
+  // Media library: news vs KYC scope, type chips, optional KYC user folder
   if (name === "media") {
+    const scope = sp.get("scope")?.trim() || "news";
+    if (scope === "kyc") {
+      and.push({ objectKey: { startsWith: "kyc/" } });
+      const userId = sp.get("userId")?.trim();
+      if (userId) {
+        and.push({
+          OR: [{ objectKey: { startsWith: `kyc/${userId}/` } }, { uploadedBy: userId }],
+        });
+      }
+    } else {
+      // news (default): everything that is not KYC
+      and.push({
+        OR: [{ objectKey: null }, { NOT: { objectKey: { startsWith: "kyc/" } } }],
+      });
+    }
     const kind = sp.get("kind")?.trim();
     if (kind === "image" || kind === "video" || kind === "audio") {
       and.push({ mimeType: { startsWith: `${kind}/` } });

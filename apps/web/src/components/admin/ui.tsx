@@ -8,7 +8,7 @@ export function PageHeader({
 }: {
   title: string;
   subtitle?: React.ReactNode;
-  /** breadcrumb, e.g. [{label:"News articles",href:"/admin/posts"},{label:"New article"}] */
+  /** breadcrumb, e.g. [{label:"News articles",href:"/desk/posts"},{label:"New article"}] */
   crumb?: { label: string; href?: string }[];
   children?: React.ReactNode;
 }) {

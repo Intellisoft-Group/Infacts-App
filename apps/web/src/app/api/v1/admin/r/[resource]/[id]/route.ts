@@ -42,7 +42,20 @@ export const PATCH = wrap<Ctx>(async (req, { params }) => {
     if (res.model === "invoice" && data.status === "paid" && !data.paidAt) data.paidAt = new Date();
     if (res.model === "campaign") {
       const { feedLiveBlockReason } = await import("@/lib/campaigns");
-      const block = feedLiveBlockReason(data, (row as { format?: string }).format);
+      const c = row as {
+        format?: string;
+        creative?: unknown;
+        headline?: string | null;
+        imageUrl?: string | null;
+        ctaUrl?: string | null;
+      };
+      const block = feedLiveBlockReason(data, {
+        format: c.format,
+        creative: c.creative,
+        headline: c.headline,
+        imageUrl: c.imageUrl,
+        ctaUrl: c.ctaUrl,
+      });
       if (block) throw new ApiError(block, 422);
     }
     if (res.model === "location" && ("level" in data || "parentId" in data)) {

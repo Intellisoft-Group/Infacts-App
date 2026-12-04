@@ -1,10 +1,11 @@
 import type { AdFormat, Campaign, Reach } from "@prisma/client";
+import { ALL_FEED_AD_FORMATS, creativeLiveBlockReason } from "./ad-creative";
 import { prisma } from "./prisma";
 import { getSetting } from "./settings";
 import { ancestorsOf } from "./locations";
 
-/** Feed-ready formats only (others are desk UI until creatives are built). */
-export const FEED_AD_FORMATS: AdFormat[] = ["SPONSORED_CARD"];
+/** In-feed formats with Reader support. */
+export const FEED_AD_FORMATS: AdFormat[] = [...ALL_FEED_AD_FORMATS];
 
 const FORMAT_SETTING_KEY: Record<string, string> = {
   SPONSORED_CARD: "sponsored_card",
@@ -44,7 +45,7 @@ function nameMatch(haystack: Set<string>, needle: string) {
 
 function matchesTarget(
   c: { targetReach: Reach | null; targetDistrict: string | null },
-  ctx: { hasPlace: boolean; names: Set<string> },
+  ctx: { hasPlace: boolean; names: Set<string>; levels: Set<string> },
 ) {
   const td = c.targetDistrict?.trim();
   if (td) {
@@ -52,8 +53,14 @@ function matchesTarget(
     return nameMatch(ctx.names, td);
   }
   if (!c.targetReach || c.targetReach === "NATIONAL") return true;
-  // LOCAL / DISTRICT / STATE creatives need a reader place.
-  return ctx.hasPlace;
+  if (!ctx.hasPlace) return false;
+  // Match reach against the reader's place ancestry levels.
+  if (c.targetReach === "STATE") return ctx.levels.has("STATE");
+  if (c.targetReach === "DISTRICT") return ctx.levels.has("DISTRICT");
+  if (c.targetReach === "LOCAL") {
+    return ctx.levels.has("LOCALITY") || ctx.levels.has("MANDAL") || ctx.levels.has("PINCODE");
+  }
+  return true;
 }
 
 /**
@@ -80,13 +87,15 @@ export async function liveAds(opts?: { locationId?: string | null }) {
   })) as LiveAd[];
 
   let names = new Set<string>();
+  let levels = new Set<string>();
   const hasPlace = !!opts?.locationId;
   if (opts?.locationId) {
     const chain = await ancestorsOf(opts.locationId);
     names = new Set(chain.map((r) => r.name.trim().toLowerCase()).filter(Boolean));
+    levels = new Set(chain.map((r) => String(r.level || "").toUpperCase()).filter(Boolean));
   }
 
-  return rows.filter((c) => matchesTarget(c, { hasPlace, names }));
+  return rows.filter((c) => matchesTarget(c, { hasPlace, names, levels }));
 }
 
 /** End expired LIVE campaigns, then promote due SCHEDULED → LIVE. Returns promoted count. */
@@ -109,14 +118,38 @@ export async function publishDueCampaigns() {
   return result.count;
 }
 
-/** Only SPONSORED_CARD may go LIVE until other formats have feed payloads. Returns error message or null. */
-export function feedLiveBlockReason(data: { format?: unknown; status?: unknown }, existingFormat?: string): string | null {
+/**
+ * Block LIVE when format payload is incomplete.
+ * Pass creative / headline / image / cta from the write body or existing row.
+ */
+export function feedLiveBlockReason(
+  data: {
+    format?: unknown;
+    status?: unknown;
+    creative?: unknown;
+    headline?: unknown;
+    imageUrl?: unknown;
+    ctaUrl?: unknown;
+  },
+  existing?: {
+    format?: string | null;
+    creative?: unknown;
+    headline?: string | null;
+    imageUrl?: string | null;
+    ctaUrl?: string | null;
+  },
+): string | null {
   const status = data.status != null ? String(data.status) : null;
-  const format = (data.format != null ? String(data.format) : existingFormat) ?? null;
+  const format = (data.format != null ? String(data.format) : existing?.format) ?? null;
   if (status !== "LIVE") return null;
   if (!format) return "Campaign format required to go live";
-  if (format !== "SPONSORED_CARD") {
-    return "Only Sponsored card can go live until other formats ship in the Reader feed";
+  if (!FEED_AD_FORMATS.includes(format as AdFormat)) {
+    return `${format} is not an in-feed format`;
   }
-  return null;
+  const creative = data.creative !== undefined ? data.creative : existing?.creative;
+  return creativeLiveBlockReason(format, creative, {
+    headline: data.headline != null ? String(data.headline) : existing?.headline,
+    imageUrl: data.imageUrl != null ? String(data.imageUrl) : existing?.imageUrl,
+    ctaUrl: data.ctaUrl != null ? String(data.ctaUrl) : existing?.ctaUrl,
+  });
 }

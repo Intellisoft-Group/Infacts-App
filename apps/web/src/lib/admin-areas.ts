@@ -12,7 +12,7 @@ export const AREA_INFO: Record<AdminArea, [string, string]> = {
   curation: ["Feed curation", "Pin, reorder, edition feeds"],
   audio: ["Audio briefs", "Daily audio summary"],
   local: ["Local essentials", "Data feeds for local information"],
-  media: ["Media library", "Photos, video, image rights"],
+  media: ["Media", "News media library and KYC document folders"],
   factcheck: ["Fact-check & corrections", "Verify claims, publish corrections"],
   forwards: ["Reader forwards", "Viral claims to check"],
   reports: ["Reported stories", "Moderation queue, hide, unpublish"],

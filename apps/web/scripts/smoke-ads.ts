@@ -1,10 +1,12 @@
 /**
- * Ensure one LIVE SPONSORED_CARD exists, then verify feed embeds type=ad with sponsor + ctaUrl.
+ * Ensure LIVE campaigns across in-feed formats serialize correctly into the feed.
  * Usage: cd apps/web && npx tsx scripts/smoke-ads.ts
  */
 import { prisma } from "../src/lib/prisma";
 import { buildFeed } from "../src/lib/feed";
-import { publishDueCampaigns } from "../src/lib/campaigns";
+import { publishDueCampaigns, FEED_AD_FORMATS } from "../src/lib/campaigns";
+import { serializeAd } from "../src/lib/serializers";
+import type { AdFormat } from "@prisma/client";
 
 async function main() {
   const due = await publishDueCampaigns();
@@ -20,38 +22,93 @@ async function main() {
     console.log(`[smoke-ads] created advertiser ${advertiser.id}`);
   }
 
-  let campaign = await prisma.campaign.findFirst({
-    where: { advertiserId: advertiser.id, name: "Smoke sponsored card" },
-  });
-  if (!campaign) {
-    campaign = await prisma.campaign.create({
-      data: {
-        advertiserId: advertiser.id,
-        name: "Smoke sponsored card",
-        format: "SPONSORED_CARD",
-        status: "LIVE",
-        headline: "Smoke test: festive sale",
-        body: "Verify CTA opens and clicks increment.",
-        imageUrl: "https://cdn.infacts.net/brand/infacts-brand-cover.webp",
-        ctaUrl: "https://www.infacts.net",
-        ctaLabel: "Shop now",
+  const seeds: Array<{
+    name: string;
+    format: AdFormat;
+    creative?: Record<string, unknown>;
+    extra?: Record<string, unknown>;
+  }> = [
+    {
+      name: "Smoke sponsored card",
+      format: "SPONSORED_CARD",
+      extra: { ctaUrl: "https://www.infacts.net", ctaLabel: "Shop now" },
+    },
+    {
+      name: "Smoke video ad",
+      format: "VIDEO",
+      creative: { videoUrl: "https://cdn.infacts.net/smoke/ad.mp4", durationSec: 15 },
+    },
+    {
+      name: "Smoke carousel ad",
+      format: "CAROUSEL",
+      creative: {
+        tiles: [
+          { title: "Silk saree", price: "₹2,499", url: "https://www.infacts.net/a" },
+          { title: "Cotton kurta", price: "₹999", url: "https://www.infacts.net/b" },
+        ],
       },
+    },
+    {
+      name: "Smoke local business",
+      format: "LOCAL_BUSINESS",
+      creative: { phone: "+919876543210", whatsapp: "919876543210", mapsUrl: "https://maps.google.com" },
+    },
+    {
+      name: "Smoke lead form",
+      format: "LEAD_FORM",
+      creative: { fields: ["name", "phone"], thankYou: "Smoke thanks" },
+    },
+  ];
+
+  for (const s of seeds) {
+    let campaign = await prisma.campaign.findFirst({
+      where: { advertiserId: advertiser.id, name: s.name },
     });
-    console.log(`[smoke-ads] created campaign ${campaign.id}`);
-  } else if (campaign.status !== "LIVE") {
-    campaign = await prisma.campaign.update({
-      where: { id: campaign.id },
-      data: { status: "LIVE", format: "SPONSORED_CARD" },
+    const base = {
+      advertiserId: advertiser.id,
+      name: s.name,
+      format: s.format,
+      status: "LIVE" as const,
+      headline: `Smoke ${s.format}`,
+      body: "Verify format payload.",
+      imageUrl: "https://cdn.infacts.net/brand/infacts-brand-cover.webp",
+      creative: s.creative ?? undefined,
+      ...(s.extra ?? {}),
+    };
+    if (!campaign) {
+      campaign = await prisma.campaign.create({ data: base });
+      console.log(`[smoke-ads] created ${s.format} ${campaign.id}`);
+    } else {
+      campaign = await prisma.campaign.update({
+        where: { id: campaign.id },
+        data: base,
+      });
+      console.log(`[smoke-ads] refreshed ${s.format} ${campaign.id}`);
+    }
+
+    const payload = serializeAd({
+      ...campaign,
+      advertiser: { name: advertiser.name },
     });
-    console.log(`[smoke-ads] set campaign LIVE ${campaign.id}`);
-  } else {
-    console.log(`[smoke-ads] using campaign ${campaign.id}`);
+    if ((payload.format ?? "").toUpperCase() !== s.format) {
+      throw new Error(`serialize format mismatch ${payload.format} vs ${s.format}`);
+    }
+    if (s.format === "VIDEO" && !payload.videoUrl) throw new Error("VIDEO missing videoUrl");
+    if (s.format === "CAROUSEL" && (!payload.tiles || payload.tiles.length < 2)) {
+      throw new Error("CAROUSEL missing tiles");
+    }
+    if (s.format === "LOCAL_BUSINESS" && !payload.phone) throw new Error("LOCAL missing phone");
+    if (s.format === "LEAD_FORM" && !payload.leadFields?.length) throw new Error("LEAD missing fields");
   }
 
-  const before = campaign.clicks;
+  console.log(`[smoke-ads] FEED_AD_FORMATS=${FEED_AD_FORMATS.join(",")}`);
+
+  const before = await prisma.campaign.findFirst({
+    where: { advertiserId: advertiser.id, name: "Smoke sponsored card" },
+  });
   const feed = await buildFeed({ page: 1, pageSize: 12, language: "en" });
   const ads = feed.items.filter((i) => i.type === "ad");
-  console.log(`[smoke-ads] feed stories+ads page items=${feed.items.length} ads=${ads.length} every=${feed.adEvery}`);
+  console.log(`[smoke-ads] feed items=${feed.items.length} ads=${ads.length} every=${feed.adEvery}`);
 
   if (ads.length === 0) {
     const stories = feed.items.filter((i) => i.type === "story").length;
@@ -64,20 +121,20 @@ async function main() {
   if (first.type !== "ad") throw new Error("unexpected");
   const payload = first.ad;
   if (!payload.sponsor) throw new Error("serializeAd missing sponsor");
-  if (!payload.ctaUrl) throw new Error("serializeAd missing ctaUrl");
-  if ((payload.format ?? "").toUpperCase() !== "SPONSORED_CARD") {
-    throw new Error(`unexpected format ${payload.format}`);
-  }
+  if (!payload.format) throw new Error("serializeAd missing format");
   console.log(
-    `[smoke-ads] ok ad id=${payload.id} sponsor=${payload.sponsor} cta=${payload.ctaUrl} clicks_before=${before}`
+    `[smoke-ads] feed ad id=${payload.id} format=${payload.format} sponsor=${payload.sponsor}`
   );
 
-  await prisma.campaign.updateMany({ where: { id: payload.id }, data: { clicks: { increment: 1 } } });
-  const after = await prisma.campaign.findUnique({ where: { id: payload.id }, select: { clicks: true } });
-  if ((after?.clicks ?? 0) !== before + 1) {
-    throw new Error(`click increment failed before=${before} after=${after?.clicks}`);
+  if (before) {
+    await prisma.campaign.updateMany({ where: { id: before.id }, data: { clicks: { increment: 1 } } });
+    const after = await prisma.campaign.findUnique({ where: { id: before.id }, select: { clicks: true } });
+    if ((after?.clicks ?? 0) !== before.clicks + 1) {
+      throw new Error(`click increment failed before=${before.clicks} after=${after?.clicks}`);
+    }
+    console.log(`[smoke-ads] click ok clicks=${after?.clicks}`);
   }
-  console.log(`[smoke-ads] click ok clicks=${after?.clicks}`);
+
   console.log("[smoke-ads] PASS");
 }
 

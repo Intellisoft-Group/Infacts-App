@@ -4,8 +4,8 @@ import { adminApi, call, useToast } from "./client";
 
 export type FormatRow = { id: string; name: string; where: string; live: number | null; feedReady?: boolean };
 
-/** Formats that actually enter the Reader feed today. */
-const FEED_READY = new Set(["sponsored_card"]);
+/** Formats that enter the Reader feed (matched to Prisma AdFormat). */
+const FEED_READY = new Set(["sponsored_card", "video", "carousel", "local_business", "lead_form"]);
 
 /** "Feed frequency" + "Ad formats" cards of AdminAds. Saved straight to the app config. */
 export default function AdsConsole({
@@ -117,24 +117,23 @@ export default function AdsConsole({
             </select>
           </label>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, color: "var(--grey-700)" }}>
-          <span>✓ Never next to tragic news</span>
-          <span>✓ Never two ads in a row</span>
-          <span>✓ Political ads need super-admin approval</span>
-        </div>
+        <p className="muted small" style={{ margin: 0 }}>
+          Feed inserts at most one ad every N cards from live campaigns. Extra placement rules are not automated yet.
+        </p>
         {!canEdit && <span className="muted small">View only — you can&apos;t change the feed frequency.</span>}
       </section>
 
       <section className="card" style={{ padding: "8px 18px 10px" }}>
-        <h2 style={{ margin: "10px 0 6px", fontSize: 16 }}>Ad formats</h2>
-        {formats.map((f) => {
-          const ready = f.feedReady ?? FEED_READY.has(f.id);
-          const on = ready ? (enabled[f.id] ?? true) : false;
+        <h2 style={{ margin: "10px 0 6px", fontSize: 16 }}>In-feed formats</h2>
+        {formats
+          .filter((f) => f.feedReady ?? FEED_READY.has(f.id))
+          .map((f) => {
+          const on = enabled[f.id] ?? true;
           return (
-            <div className="setting-row" key={f.id} style={{ minHeight: 52, opacity: ready ? 1 : 0.65 }}>
+            <div className="setting-row" key={f.id} style={{ minHeight: 52 }}>
               <span style={{ display: "flex", flexDirection: "column", gap: 1, flexGrow: 1, minWidth: 0 }}>
                 <span className="t">{f.name}</span>
-                <span className="h">{ready ? f.where : `${f.where} · Not in feed yet`}</span>
+                <span className="h">{f.where}</span>
               </span>
               <span style={{ fontSize: 12, color: "var(--grey-600)", whiteSpace: "nowrap" }}>{f.live === null ? "—" : f.live > 0 ? `${f.live} live` : "none"}</span>
               <button
@@ -143,8 +142,7 @@ export default function AdsConsole({
                 aria-checked={on}
                 aria-label={f.name}
                 className="switch sm"
-                disabled={!canEdit || !ready}
-                title={ready ? undefined : "Not in feed yet"}
+                disabled={!canEdit}
                 onClick={() => flip(f.id)}
               />
             </div>

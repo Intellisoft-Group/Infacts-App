@@ -12,7 +12,7 @@ export const metadata = {
 
 export default async function StaffEnterPage() {
   const staff = await getStaffFromCookie().catch(() => null);
-  if (staff) redirect("/admin");
+  if (staff) redirect("/desk");
   return (
     <div className="auth-wrap">
       {/* Shown on ≤900px; desktop brand lives in .auth-art */}

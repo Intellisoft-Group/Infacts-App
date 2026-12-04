@@ -124,7 +124,7 @@ Grey-cloud (DNS only) until Certbot succeeds; then optional orange proxy for des
    Pull existing future backlog: `npm run jobs:reschedule-auto-drip -- --apply`.  
    Prove push: `npm run jobs:fcm-smoke` (needs `secrets/firebase-adminsdk.json` + Reader FcmToken rows).  
    Unstick false-sent: `npx tsx scripts/reset-false-sent-pushes.ts --apply` then `npm run jobs:publish-due`.
-10. Staff: **https://desk.infacts.net** → `/admin`  
+10. Staff: **https://desk.infacts.net** → `/desk` (legacy `/admin` redirects here)  
     Apps (built on PC): `https://api.infacts.net`
 
 ## Adding another project later

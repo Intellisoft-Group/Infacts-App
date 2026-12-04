@@ -28,22 +28,28 @@ export type PunchySummaryResult =
 const SARVAM_CHAT_URL = "https://api.sarvam.ai/v1/chat/completions";
 
 /**
- * Article excerpt sent to Sarvam (default 1400).
- * Lead + place-bearing sentences are packed first — who/what/where at lower input cost.
+ * Article excerpt sent to Sarvam (default 1100).
+ * Lead + place/outcome sentences are packed first — who/what/where at lower input cost.
  */
 function sourceCharCap() {
-  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || 1400);
-  if (!Number.isFinite(raw) || raw <= 0) return 1400;
+  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || 1100);
+  if (!Number.isFinite(raw) || raw <= 0) return 1100;
   return Math.min(8000, Math.floor(raw));
 }
 const TITLE_CHAR_CAP = 140;
 /** Location names steered into Sarvam (organize still re-extracts server-side). */
 const CANDIDATE_PLACE_CAP = 6;
 /**
- * Card JSON is ~headline+body+places (~400 chars). Output is ₹25/1M — keep tight.
+ * Card JSON is ~headline+body+places (~300–400 chars). Output is ₹25/1M — keep tight.
  * Reasoning stays off so this budget is visible content only.
  */
-const MAX_OUT_TOKENS = 280;
+const MAX_OUT_TOKENS = 200;
+/** Abort hung Sarvam calls so ingest does not sit on a paid wait. */
+const SARVAM_FETCH_MS = 12_000;
+
+/** Outcome / action cues — prefer these when packing follow-on sentences. */
+const OUTCOME_CUE =
+  /\b(arrest|arrested|kill|killed|die|died|dead|injur|approv|pass(ed)?|ban(ned)?|win|won|lost|order(ed)?|direct(ed)?|convict|sentence|launch|announc|fire|fired|resign|elect|vote|crash|flood|rescued?|award|fine[sd]?|₹|rs\.?)\b/i;
 
 /**
  * Static system prompt — keep unchanging so Sarvam can cache the prefix (₹0.25/1M).
@@ -51,24 +57,24 @@ const MAX_OUT_TOKENS = 280;
  * Duplicate detection is local (pipeline) — not billed into this prompt.
  */
 const SYSTEM_PROMPT =
-  `Infacts card editor. Reply ONLY JSON: ` +
+  `Infacts short-news card. Reply ONLY JSON: ` +
   `{"headline":"...","body":"...","places":["..."],"primaryPlace":"...","national":false,"fabricated":false}. ` +
-  `Language = user Language only (native script when that language uses one). ` +
+  `Language = user Lang only (native script when that language uses one). ` +
   `Facts only from Article — never invent people, quotes, numbers, places, or outcomes. ` +
-  `Clear news card body: usually 2 short complete sentences — (1) who/what/where, (2) outcome / what changed. ` +
-  `If space is tight, drop color/detail before dropping the outcome. End on a period/danda; never a hanging clause. ` +
-  `Exact names/numbers; no outlet name, breaking, read-more, SEO fluff, or padding. ` +
-  `headline: complete thought ~70-85 graphemes (prefer 2 lines; max 3). ` +
-  `headline+body together ${CARD_TARGET_GRAPHEMES_MIN}-${MAX_CARD_GRAPHEMES} graphemes (aim ~${CARD_TARGET_GRAPHEMES_AIM}); never over ${MAX_CARD_GRAPHEMES}; no trailing "...". ` +
-  `places: 0-3, most-specific first. Prefer exact spellings from candidatePlaces. ` +
-  `primaryPlace: story's main place (locality>mandal>district>state). ` +
-  `If any candidatePlaces name appears in Title/Article, primaryPlace MUST be that exact candidate (most specific). ` +
-  `Do not invent places absent from Article/candidates. ` +
+  `headline: ONE complete sentence (first period/danda only); who/what (+ where if known); ~70-85 graphemes; no second sentence. ` +
+  `body: 1–2 complete sentences — (1) who/what/where, (2) concrete outcome (number, verdict, action). ` +
+  `If tight, one full sentence beats two incomplete; drop color/quotes before dropping the outcome. ` +
+  `End on period/danda; never a hanging clause or "...". ` +
+  `Exact names/numbers; no outlet name, breaking, read-more, SEO, or padding. ` +
+  `headline+body ${CARD_TARGET_GRAPHEMES_MIN}-${MAX_CARD_GRAPHEMES} graphemes (aim ~${CARD_TARGET_GRAPHEMES_AIM}); never over ${MAX_CARD_GRAPHEMES}. ` +
+  `places: 0-3, most-specific first; prefer exact Places spellings. ` +
+  `primaryPlace: main place (locality>mandal>district>state); if a Places name appears in Title/Article, use that exact most-specific one. ` +
+  `Do not invent places absent from Article/Places. ` +
   `national: true only when no local/state place fits; else false and set primaryPlace. ` +
-  `fabricated: true for fake/AI junk, rumor, or astrology filler; false for normal factual news.`;
+  `fabricated: true for fake/AI junk, rumor, or astrology filler; else false.`;
 
 /**
- * Pack lead sentences first; prefer ones with numbers or candidate place names.
+ * Pack lead sentences first; add at most one high-value place/number/outcome follow-on.
  */
 function packExcerpt(body: string, cap: number, candidates: string[]): string {
   const text = scrubSourceText(body || "").replace(/\s+/g, " ").trim();
@@ -81,23 +87,24 @@ function packExcerpt(body: string, cap: number, candidates: string[]): string {
   const score = (p: string) => {
     const pl = p.toLowerCase();
     let s = 0;
-    if (/\d/.test(p)) s += 2;
+    if (/\d/.test(p)) s += 3;
+    if (OUTCOME_CUE.test(p)) s += 3;
     for (const c of candLower) if (pl.includes(c)) s += 3;
     if (p.length >= 40 && p.length <= 220) s += 1;
     return s;
   };
 
+  const leadBudget = Math.floor(cap * 0.55);
   let lead = "";
   for (const p of paras) {
     const next = lead ? `${lead} ${p}` : p;
-    const leadBudget = Math.floor(cap * 0.7);
-    if (next.length > leadBudget && lead.length >= Math.min(320, Math.floor(cap * 0.35))) {
+    if (next.length > leadBudget && lead.length >= Math.min(240, Math.floor(cap * 0.3))) {
       break;
     }
     lead = next;
     if (lead.length >= leadBudget) break;
   }
-  if (!lead) lead = text.slice(0, Math.floor(cap * 0.7));
+  if (!lead) lead = text.slice(0, leadBudget);
   if (lead.length >= cap) return lead.slice(0, cap);
 
   const room = cap - lead.length - 1;
@@ -110,17 +117,20 @@ function packExcerpt(body: string, cap: number, candidates: string[]): string {
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s);
 
+  // One follow-on when lead is already substantial; at most two only if lead is short.
+  const maxAdd = lead.length >= 800 ? 1 : 2;
   let packed = lead;
   let added = 0;
   for (const { p } of ranked) {
     const pl = p.toLowerCase();
     const newPlace = candLower.some((c) => pl.includes(c) && !leadLower.includes(c));
-    if (!newPlace && added >= 1 && !/\d/.test(p)) continue;
+    const hasOutcome = OUTCOME_CUE.test(p) || /\d/.test(p);
+    if (!newPlace && !hasOutcome && added >= 1) continue;
     const next = `${packed} ${p}`;
     if (next.length > cap) continue;
     packed = next;
     added += 1;
-    if (added >= 2) break;
+    if (added >= maxAdd) break;
   }
   return packed.slice(0, cap);
 }
@@ -276,38 +286,46 @@ async function summarizeWithSarvam(input: {
 
   const maxChars = MAX_CARD_GRAPHEMES;
   // Compact user message — every char is uncached input (₹10/1M). No recent-headline dump.
-  const candidateLine = candidates.length
-    ? `candidates: ${candidates.join(" | ")}\n`
-    : "candidates: none\n";
+  const placesLine = candidates.length
+    ? `Places: ${candidates.join(" | ")}\n`
+    : "Places: none\n";
 
   const callOnce = async (
     articleText: string,
   ): Promise<SarvamCardResult | { error: string; empty?: boolean }> => {
     const userMsg =
-      `Language: ${langName}\n` +
-      candidateLine +
+      `Lang: ${langName}\n` +
+      placesLine +
       `Title: ${title || "(none)"}\n` +
       `Article: ${articleText || title}`;
-    const post = async (reasoningEffort: "none" | null) =>
-      fetch(SARVAM_CHAT_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "api-subscription-key": key,
-        },
-        body: JSON.stringify({
-          model: summarizeModel(),
-          temperature: 0.15,
-          max_tokens: MAX_OUT_TOKENS,
-          // Thinking ON by default on sarvam-105b and bills as output — keep off.
-          reasoning_effort: reasoningEffort,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: SYSTEM_PROMPT },
-            { role: "user", content: userMsg },
-          ],
-        }),
-      });
+    const post = async (reasoningEffort: "none" | null) => {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), SARVAM_FETCH_MS);
+      try {
+        return await fetch(SARVAM_CHAT_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "api-subscription-key": key,
+          },
+          signal: ac.signal,
+          body: JSON.stringify({
+            model: summarizeModel(),
+            temperature: 0.15,
+            max_tokens: MAX_OUT_TOKENS,
+            // Thinking ON by default on sarvam-105b and bills as output — keep off.
+            reasoning_effort: reasoningEffort,
+            response_format: { type: "json_object" },
+            messages: [
+              { role: "system", content: SYSTEM_PROMPT },
+              { role: "user", content: userMsg },
+            ],
+          }),
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
     try {
       let res = await post("none");
       // Older/edge API builds may reject "none" — fall back to null once.
@@ -374,8 +392,9 @@ async function summarizeWithSarvam(input: {
         fabricated,
       };
     } catch (e) {
-      console.error("[sarvam] summarize network error", e);
-      return { error: "sarvam network error" };
+      const aborted = e instanceof Error && e.name === "AbortError";
+      console.error("[sarvam] summarize network error", aborted ? "timeout" : e);
+      return { error: aborted ? "sarvam timeout" : "sarvam network error" };
     }
   };
 
@@ -383,7 +402,7 @@ async function summarizeWithSarvam(input: {
   if (!("error" in first)) return first;
   // One retry only on empty content, with a shorter excerpt (avoid double full-price bill).
   if (first.empty && (source || "").length > 700) {
-    const shorter = packExcerpt(input.body || "", Math.min(900, sourceCharCap()), candidates);
+    const shorter = packExcerpt(input.body || "", Math.min(700, sourceCharCap()), candidates);
     const second = await callOnce(shorter || title);
     if (!("error" in second)) return second;
     return { error: second.error };

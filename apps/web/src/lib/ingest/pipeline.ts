@@ -570,7 +570,8 @@ export async function processIngestItem(id: string) {
   }
 
   if (image.heroUrl) {
-    await prisma.mediaAsset.deleteMany({ where: { storyId: story.id, provider: "bunny" } });
+    const { purgeMediaByStoryProvider } = await import("@/lib/media-cleanup");
+    await purgeMediaByStoryProvider(story.id, "bunny");
     await prisma.mediaAsset.create({
       data: {
         url: image.heroUrl,

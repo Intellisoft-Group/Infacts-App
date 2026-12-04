@@ -15,10 +15,10 @@ const PLAY =
   process.env.NEXT_PUBLIC_PLAY_STORE_URL ||
   "https://play.google.com/store/apps/details?id=com.infacts.reader";
 
-/** Desk host root: public landing for guests; signed-in staff go to /admin. */
+/** Desk host root: public landing for guests; signed-in staff go to /desk. */
 export default async function Home() {
   const staff = await getStaffFromCookie().catch(() => null);
-  if (staff) redirect("/admin");
+  if (staff) redirect("/desk");
 
   return (
     <main className="desk-public">

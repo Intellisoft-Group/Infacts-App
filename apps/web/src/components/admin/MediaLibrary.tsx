@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { publicMediaUrl } from "@/lib/media-url";
 import { timeAgo } from "@/lib/time-ago";
-import { fmtNum } from "./ui";
+import { Icon, fmtNum } from "./ui";
 import { Modal, adminApi, call, csrfHeaders, usePrompt, useToast } from "./client";
 
 type MediaItem = {
@@ -26,6 +26,8 @@ type UploadJob = {
   status: "uploading" | "done" | "error";
   error?: string;
 };
+
+export type MediaLibraryScope = "news" | "kyc";
 
 const ACCEPT = "image/*,video/mp4,audio/mpeg,audio/mp4";
 const LIMIT = 36;
@@ -60,11 +62,38 @@ function kindLabel(mime: string) {
   return mime.split("/")[0] || "File";
 }
 
-export default function MediaLibrary({ canEdit }: { canEdit: boolean }) {
+function purposeLabel(alt: string | null) {
+  const a = (alt || "").toLowerCase();
+  if (a.includes("front")) return "ID front";
+  if (a.includes("back")) return "ID back";
+  if (a.includes("selfie")) return "Selfie";
+  if (a.startsWith("kyc")) return "KYC";
+  return null;
+}
+
+export default function MediaLibrary({
+  canEdit,
+  scope = "news",
+  userId,
+  allowUpload,
+  emptyTitle,
+  emptyHint,
+}: {
+  canEdit: boolean;
+  scope?: MediaLibraryScope;
+  /** When set with scope=kyc, list only that applicant's uploads */
+  userId?: string | null;
+  allowUpload?: boolean;
+  emptyTitle?: string;
+  emptyHint?: string;
+}) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const { notify, toastNode } = useToast();
   const { confirm: askConfirm, promptNode } = usePrompt();
+
+  const showUpload = allowUpload ?? scope === "news";
+  const showKinds = scope === "news";
 
   const [items, setItems] = useState<MediaItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -77,33 +106,90 @@ export default function MediaLibrary({ canEdit }: { canEdit: boolean }) {
   const [altEdit, setAltEdit] = useState<MediaItem | null>(null);
   const [altDraft, setAltDraft] = useState("");
   const [savingAlt, setSavingAlt] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = new URLSearchParams({ page: String(page), limit: String(LIMIT) });
+      const qs = new URLSearchParams({ page: String(page), limit: String(LIMIT), scope });
       if (q.trim()) qs.set("q", q.trim());
-      if (kind !== "all") qs.set("kind", kind);
+      if (showKinds && kind !== "all") qs.set("kind", kind);
+      if (scope === "kyc" && userId) qs.set("userId", userId);
       const r = await call<{ items: MediaItem[]; total: number }>("GET", `${adminApi("r/media")}?${qs}`);
       setItems(r.items);
       setTotal(r.total);
+      setSelected((prev) => {
+        if (!prev.size) return prev;
+        const keep = new Set(r.items.filter((i) => prev.has(i.id)).map((i) => i.id));
+        return keep;
+      });
     } catch (e) {
       notify((e as Error).message, true);
     } finally {
       setLoading(false);
     }
-  }, [page, q, kind, notify]);
+  }, [page, q, kind, notify, scope, userId, showKinds]);
 
   useEffect(() => {
     const t = setTimeout(load, q ? 280 : 0);
     return () => clearTimeout(t);
   }, [load, q]);
 
+  useEffect(() => {
+    setPage(1);
+    setSelected(new Set());
+    setMenuId(null);
+  }, [scope, userId]);
+
+  useEffect(() => {
+    if (!menuId) return;
+    function onDoc(e: MouseEvent) {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.(`[data-media-menu="${menuId}"]`)) return;
+      setMenuId(null);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setMenuId(null);
+    }
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuId]);
+
   const pages = Math.max(1, Math.ceil(total / LIMIT));
   const busyUploading = jobs.some((j) => j.status === "uploading");
+  const pageIds = useMemo(() => items.map((i) => i.id), [items]);
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+  const someSelected = selected.size > 0;
+
+  function toggleOne(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function togglePage() {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (allPageSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
+  }
 
   async function uploadFiles(files: FileList | File[] | null) {
-    if (!canEdit || !files?.length) return;
+    if (!canEdit || !showUpload || !files?.length) return;
     const list = Array.from(files);
     const batch: UploadJob[] = list.map((f, i) => ({
       id: `${Date.now()}-${i}-${f.name}`,
@@ -155,10 +241,12 @@ export default function MediaLibrary({ canEdit }: { canEdit: boolean }) {
     } catch {
       notify("Could not copy URL", true);
     }
+    setMenuId(null);
   }
 
   async function remove(item: MediaItem) {
     if (!canEdit) return;
+    setMenuId(null);
     const ok = await askConfirm({
       title: "Delete file",
       message: "Delete this file permanently? It will be removed from storage and the media library.",
@@ -169,6 +257,11 @@ export default function MediaLibrary({ canEdit }: { canEdit: boolean }) {
     try {
       await call("DELETE", `${adminApi("r/media")}/${item.id}`);
       notify("Deleted");
+      setSelected((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
       if (items.length <= 1 && page > 1) setPage((p) => p - 1);
       else await load();
       router.refresh();
@@ -177,7 +270,43 @@ export default function MediaLibrary({ canEdit }: { canEdit: boolean }) {
     }
   }
 
+  async function bulkDelete() {
+    if (!canEdit || !selected.size) return;
+    const ids = [...selected];
+    const ok = await askConfirm({
+      title: ids.length === 1 ? "Delete file" : `Delete ${ids.length} files`,
+      message:
+        ids.length === 1
+          ? "Delete this file permanently? It will be removed from storage and the media library."
+          : `Delete ${ids.length} files permanently? They will be removed from Bunny storage and the media library.`,
+      tone: "danger",
+      confirmLabel: ids.length === 1 ? "Delete" : `Delete ${ids.length}`,
+    });
+    if (!ok) return;
+    setBulkBusy(true);
+    try {
+      const r = await call<{ deleted: number; failed: { id: string; error: string }[] }>(
+        "POST",
+        "/api/v1/admin/media/bulk-delete",
+        { ids },
+      );
+      const failN = r.failed?.length ?? 0;
+      if (r.deleted && !failN) notify(r.deleted === 1 ? "Deleted" : `Deleted ${r.deleted} files`);
+      else if (r.deleted && failN) notify(`Deleted ${r.deleted}; ${failN} failed`, true);
+      else notify(failN ? `Could not delete (${failN} failed)` : "Nothing deleted", true);
+      setSelected(new Set());
+      setMenuId(null);
+      await load();
+      router.refresh();
+    } catch (e) {
+      notify((e as Error).message, true);
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
   function openAlt(item: MediaItem) {
+    setMenuId(null);
     setAltEdit(item);
     setAltDraft(item.alt || "");
   }
@@ -205,12 +334,12 @@ export default function MediaLibrary({ canEdit }: { canEdit: boolean }) {
         { id: "video" as const, label: "Video" },
         { id: "audio" as const, label: "Audio" },
       ] as const,
-    []
+    [],
   );
 
   return (
     <section className="media-lib card">
-      {canEdit && (
+      {canEdit && showUpload && (
         <div
           className={`media-drop${dragging ? " is-drag" : ""}${busyUploading ? " is-busy" : ""}`}
           onDragEnter={(e) => {
@@ -269,23 +398,31 @@ export default function MediaLibrary({ canEdit }: { canEdit: boolean }) {
           }}
           aria-label="Search media"
         />
-        <div className="media-kinds" role="tablist" aria-label="File type">
-          {kindTabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={kind === t.id}
-              className={`media-kind${kind === t.id ? " is-on" : ""}`}
-              onClick={() => {
-                setPage(1);
-                setKind(t.id);
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        {showKinds && (
+          <div className="media-kinds" role="tablist" aria-label="File type">
+            {kindTabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={kind === t.id}
+                className={`media-kind${kind === t.id ? " is-on" : ""}`}
+                onClick={() => {
+                  setPage(1);
+                  setKind(t.id);
+                }}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {canEdit && items.length > 0 && (
+          <label className="media-select-all">
+            <input type="checkbox" checked={allPageSelected} onChange={togglePage} />
+            <span>Select page</span>
+          </label>
+        )}
         <span className="muted small media-toolbar-count">{fmtNum(total)} files</span>
       </div>
 
@@ -295,11 +432,12 @@ export default function MediaLibrary({ canEdit }: { canEdit: boolean }) {
         </div>
       ) : items.length === 0 ? (
         <div className="media-empty">
-          <strong>No media yet</strong>
+          <strong>{emptyTitle || "No media yet"}</strong>
           <p className="muted">
-            {canEdit
-              ? "Drop hero images or audio here — then copy the URL into a story."
-              : "Nothing has been uploaded yet."}
+            {emptyHint ||
+              (canEdit && showUpload
+                ? "Drop hero images or audio here — then copy the URL into a story."
+                : "Nothing has been uploaded yet.")}
           </p>
         </div>
       ) : (
@@ -308,45 +446,80 @@ export default function MediaLibrary({ canEdit }: { canEdit: boolean }) {
             const href = publicMediaUrl(item.url) || item.url;
             const isImage = item.mimeType.startsWith("image/");
             const name = fileName(href);
-            const dims =
-              item.width && item.height ? `${item.width}×${item.height}` : null;
+            const dims = item.width && item.height ? `${item.width}×${item.height}` : null;
+            const purpose = scope === "kyc" ? purposeLabel(item.alt) : null;
+            const isOn = selected.has(item.id);
+            const menuOpen = menuId === item.id;
             return (
-              <article key={item.id} className="media-card">
+              <article key={item.id} className={`media-card${isOn ? " is-selected" : ""}`}>
                 <div className="media-card-preview">
                   {isImage ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={href} alt={item.alt || name} loading="lazy" decoding="async" />
+                    <a href={href} target="_blank" rel="noreferrer" className="media-card-open" title="Open file">
+                      <img src={href} alt={item.alt || name} loading="lazy" decoding="async" />
+                    </a>
                   ) : (
-                    <span className="media-card-type">{kindLabel(item.mimeType)}</span>
+                    <a href={href} target="_blank" rel="noreferrer" className="media-card-open media-card-type-link" title="Open file">
+                      <span className="media-card-type">{kindLabel(item.mimeType)}</span>
+                    </a>
                   )}
                   {!isImage && <span className="media-card-badge">{kindLabel(item.mimeType)}</span>}
-                  <div className="media-card-actions">
-                    <button type="button" className="btn sm" onClick={() => copyUrl(item)} title="Copy URL">
-                      Copy URL
+                  {purpose && <span className="media-card-purpose">{purpose}</span>}
+                  {canEdit && (
+                    <label className="media-card-check" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={isOn}
+                        onChange={() => toggleOne(item.id)}
+                        aria-label={`Select ${name}`}
+                      />
+                    </label>
+                  )}
+                  <div className={`media-card-menu${menuOpen ? " is-open" : ""}`} data-media-menu={item.id}>
+                    <button
+                      type="button"
+                      className="media-card-menu-btn"
+                      aria-label="File actions"
+                      aria-expanded={menuOpen}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setMenuId((cur) => (cur === item.id ? null : item.id));
+                      }}
+                    >
+                      <Icon name="more" size={16} />
                     </button>
-                    <a className="btn sm" href={href} target="_blank" rel="noreferrer">
-                      Open
-                    </a>
-                    {canEdit && (
-                      <>
-                        <button type="button" className="btn sm" onClick={() => openAlt(item)}>
-                          Alt
+                    {menuOpen && (
+                      <div className="media-card-menu-panel" role="menu">
+                        <button type="button" role="menuitem" onClick={() => copyUrl(item)}>
+                          Copy URL
                         </button>
-                        <button type="button" className="btn sm danger" onClick={() => remove(item)}>
-                          Delete
-                        </button>
-                      </>
+                        {canEdit && (
+                          <>
+                            <button type="button" role="menuitem" onClick={() => openAlt(item)}>
+                              Edit alt
+                            </button>
+                            <button type="button" role="menuitem" className="is-danger" onClick={() => remove(item)}>
+                              Delete
+                            </button>
+                          </>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
                 <div className="media-card-meta">
-                  <div className="media-card-name clip" title={name}>
-                    {name}
+                  <div className="media-card-name clip" title={purpose || name}>
+                    {purpose || name}
                   </div>
                   <div className="media-card-sub">
                     {[dims, fmtBytes(item.sizeBytes), timeAgo(item.createdAt)].filter(Boolean).join(" · ")}
                   </div>
-                  {item.alt ? <div className="media-card-alt clip" title={item.alt}>{item.alt}</div> : null}
+                  {item.alt && !purpose ? (
+                    <div className="media-card-alt clip" title={item.alt}>
+                      {item.alt}
+                    </div>
+                  ) : null}
                 </div>
               </article>
             );
@@ -362,14 +535,25 @@ export default function MediaLibrary({ canEdit }: { canEdit: boolean }) {
           <span className="muted small">
             Page {page} of {pages}
           </span>
-          <button
-            type="button"
-            className="btn"
-            disabled={page >= pages || loading}
-            onClick={() => setPage((p) => p + 1)}
-          >
+          <button type="button" className="btn" disabled={page >= pages || loading} onClick={() => setPage((p) => p + 1)}>
             Next
           </button>
+        </div>
+      )}
+
+      {canEdit && someSelected && (
+        <div className="media-bulk-bar" role="region" aria-label="Bulk actions">
+          <span>
+            <strong>{selected.size}</strong> selected
+          </span>
+          <div className="media-bulk-actions">
+            <button type="button" className="btn" disabled={bulkBusy} onClick={() => setSelected(new Set())}>
+              Clear
+            </button>
+            <button type="button" className="btn danger" disabled={bulkBusy} onClick={bulkDelete}>
+              {bulkBusy ? "Deleting…" : "Delete"}
+            </button>
+          </div>
         </div>
       )}
 

@@ -2,7 +2,7 @@
 
 | Hostname | Audience | Role |
 |----------|----------|------|
-| **`desk.infacts.net`** | Staff / editors | Admin portal (`/admin`); guest `/` landing; **not** public share |
+| **`desk.infacts.net`** | Staff / editors | Desk console (`/desk`); guest `/` landing; **not** public share |
 | **`api.infacts.net`** | Reader & Reporter apps | REST `/api/v1` (same Next.js app as desk) |
 | **`read.infacts.net`** | Public / WhatsApp shares | Short news card pages `/s/{id}` + Get the app |
 | **`cdn.infacts.net`** | Everyone | Bunny Pull Zone (story images) |
@@ -15,7 +15,7 @@
 
 `https://desk.infacts.net/workspace/enter`
 
-Do **not** use `/login` — that path returns 404 on purpose. The desk root (`/`) shows a public Infacts landing for guests; signed-in staff are sent to `/admin`.
+Do **not** use `/login` — that path returns 404 on purpose. The desk root (`/`) shows a public Infacts landing for guests; signed-in staff are sent to `/desk`. Legacy `/admin` URLs redirect to `/desk`.
 
 ### Public share link (Reader)
 

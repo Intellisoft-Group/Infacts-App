@@ -384,7 +384,7 @@ export default function ReviewQueue({
               <div className="actions" style={{ gap: 8 }}>
                 <span className="badge">Reach · {cur.reach.charAt(0) + cur.reach.slice(1).toLowerCase()}</span>
                 {canEdit && (
-                  <Link href={`/admin/posts/${cur.id}`} className="btn sm">
+                  <Link href={`/desk/posts/${cur.id}`} className="btn sm">
                     Open in editor
                   </Link>
                 )}
@@ -456,7 +456,7 @@ export default function ReviewQueue({
                   ))}
                 </div>
               )}
-              <Link href="/admin/contributors" className="small" style={{ color: "var(--brand-text)", fontWeight: 600 }}>
+              <Link href="/desk/contributors" className="small" style={{ color: "var(--brand-text)", fontWeight: 600 }}>
                 Open contributor profile ›
               </Link>
             </section>

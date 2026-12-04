@@ -84,7 +84,7 @@ export default function CurationBoard({ items, canEdit }: { items: CurItem[]; ca
             {items.map((i) => (
               <tr key={i.id}>
                 <td>
-                  <Link href={`/admin/posts/${i.id}`} className="cell-title clip" style={{ display: "block" }}>
+                  <Link href={`/desk/posts/${i.id}`} className="cell-title clip" style={{ display: "block" }}>
                     {i.headline}
                   </Link>
                 </td>

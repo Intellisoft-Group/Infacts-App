@@ -43,7 +43,7 @@ export const GET = wrap<IdCtx>(async (req, { params }) => {
   });
 });
 
-/** PATCH {name?, gender?, language?, kind?: READER|CONTRIBUTOR}  (STAFF is managed in /admin/staff) */
+/** PATCH {name?, gender?, language?, kind?: READER|CONTRIBUTOR}  (STAFF is managed in /desk/staff) */
 export const PATCH = wrap<IdCtx>(async (req, { params }) => {
   const ctx = await requireStaff(req, "users", "edit");
   const { id } = await params;

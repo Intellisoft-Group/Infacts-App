@@ -14,6 +14,8 @@ export const FORMAT_LABEL: Record<string, string> = {
   LEAD_FORM: "Lead form",
 };
 
+const FORMAT_OPTIONS = Object.entries(FORMAT_LABEL).map(([value, label]) => ({ value, label }));
+
 /** Fields for the edit modal in the campaign table */
 export const CAMPAIGN_FIELDS: Fld[] = [
   { key: "advertiserId", label: "Advertiser", required: true, optionsFrom: { resource: "advertisers", labelKey: "name" } },
@@ -24,8 +26,7 @@ export const CAMPAIGN_FIELDS: Fld[] = [
     type: "select",
     required: true,
     default: "SPONSORED_CARD",
-    // Only Sponsored card ships in the Reader feed today.
-    options: [{ value: "SPONSORED_CARD", label: FORMAT_LABEL.SPONSORED_CARD }],
+    options: FORMAT_OPTIONS,
   },
   {
     key: "status",
@@ -37,9 +38,16 @@ export const CAMPAIGN_FIELDS: Fld[] = [
   },
   { key: "headline", label: "Headline", full: true },
   { key: "body", label: "Body (keep it short)", type: "textarea" },
-  { key: "imageUrl", label: "Image URL", type: "url", full: true },
+  { key: "imageUrl", label: "Image / poster URL", type: "url", full: true },
   { key: "ctaUrl", label: "CTA link", type: "url" },
   { key: "ctaLabel", label: "CTA label", placeholder: "Learn more" },
+  {
+    key: "creative",
+    label: "Creative JSON (videoUrl, tiles, phone, whatsapp, mapsUrl, fields…)",
+    type: "json",
+    full: true,
+    help: "Format payload. Example video: {\"videoUrl\":\"https://…\"}. Carousel: {\"tiles\":[{\"title\":\"A\",\"price\":\"₹99\"},{\"title\":\"B\"}]}",
+  },
   {
     key: "targetReach",
     label: "Target reach",
@@ -55,14 +63,16 @@ export const CAMPAIGN_FIELDS: Fld[] = [
 
 const PICKS: { id: string; name: string; price: string; upload: string; tint: string }[] = [
   { id: "SPONSORED_CARD", name: "Sponsored card", price: "CPM · per 1,000 views", upload: "Upload image 1080×1920", tint: "#EFE6D8" },
-  { id: "VIDEO", name: "Video ad", price: "Per completed view", upload: "Upload video 1080×1920, 6–30 s", tint: "#D7E3F4" },
-  { id: "CAROUSEL", name: "Carousel", price: "CPC · per click", upload: "Upload 2–6 product images", tint: "#FCEFC7" },
-  { id: "LOCAL_BUSINESS", name: "Local business", price: "Per day per district", upload: "Upload shop photo; add phone, WhatsApp, map pin", tint: "#FCEFC7" },
-  { id: "LEAD_FORM", name: "Lead form", price: "CPL · per lead", upload: "Upload image and choose form fields", tint: "#E4F3F1" },
+  { id: "VIDEO", name: "Video ad", price: "Per completed view", upload: "Upload poster; set video URL below", tint: "#D7E3F4" },
+  { id: "CAROUSEL", name: "Carousel", price: "CPC · per click", upload: "Upload cover; list 2–6 tiles below", tint: "#FCEFC7" },
+  { id: "LOCAL_BUSINESS", name: "Local business", price: "Per day per district", upload: "Upload shop photo; add phone / WhatsApp / maps", tint: "#FCEFC7" },
+  { id: "LEAD_FORM", name: "Lead form", price: "CPL · per lead", upload: "Upload image; choose lead fields", tint: "#E4F3F1" },
 ];
 
 type Adv = { id: string; name: string };
 const toIso = (v: string) => (v ? new Date(v).toISOString() : "");
+
+type TileDraft = { title: string; price: string; imageUrl: string; url: string };
 
 export default function CampaignForm({ every = 4 }: { every?: number }) {
   const router = useRouter();
@@ -84,7 +94,20 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
     startAt: "",
     endAt: "",
     budgetInr: "",
+    videoUrl: "",
+    durationSec: "",
+    phone: "",
+    whatsapp: "",
+    mapsUrl: "",
+    hours: "",
+    leadFields: "name,phone",
+    consentText: "",
+    thankYou: "",
   });
+  const [tiles, setTiles] = useState<TileDraft[]>([
+    { title: "", price: "", imageUrl: "", url: "" },
+    { title: "", price: "", imageUrl: "", url: "" },
+  ]);
   const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
 
   useEffect(() => {
@@ -96,6 +119,46 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
   const pick = PICKS.find((p) => p.id === f.format) ?? PICKS[0];
   const adv = advs.find((a) => a.id === f.advertiserId);
   const tooLong = f.headline.length > 80;
+
+  function buildCreative(): Record<string, unknown> | null {
+    switch (f.format) {
+      case "VIDEO":
+        return {
+          videoUrl: f.videoUrl.trim() || undefined,
+          durationSec: f.durationSec ? Number(f.durationSec) : undefined,
+          posterUrl: f.imageUrl.trim() || undefined,
+        };
+      case "CAROUSEL":
+        return {
+          tiles: tiles
+            .map((t) => ({
+              title: t.title.trim(),
+              price: t.price.trim() || undefined,
+              imageUrl: t.imageUrl.trim() || undefined,
+              url: t.url.trim() || undefined,
+            }))
+            .filter((t) => t.title),
+        };
+      case "LOCAL_BUSINESS":
+        return {
+          phone: f.phone.trim() || undefined,
+          whatsapp: f.whatsapp.trim() || undefined,
+          mapsUrl: f.mapsUrl.trim() || undefined,
+          hours: f.hours.trim() || undefined,
+        };
+      case "LEAD_FORM":
+        return {
+          fields: f.leadFields
+            .split(",")
+            .map((s) => s.trim().toLowerCase())
+            .filter(Boolean),
+          consentText: f.consentText.trim() || undefined,
+          thankYou: f.thankYou.trim() || undefined,
+        };
+      default:
+        return null;
+    }
+  }
 
   async function upload(file: File) {
     setUploading(true);
@@ -125,6 +188,7 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
     if (tooLong) return notify("Headline is over 80 characters", true);
     setBusy(status === "DRAFT" ? "draft" : "review");
     try {
+      const creative = buildCreative();
       await call("POST", adminApi("r/campaigns"), {
         advertiserId: f.advertiserId,
         name: f.name.trim(),
@@ -135,13 +199,14 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
         imageUrl: f.imageUrl,
         ctaUrl: f.ctaUrl,
         ctaLabel: f.ctaLabel,
+        creative,
         targetReach: f.targetReach,
         targetDistrict: f.targetDistrict,
         startAt: toIso(f.startAt),
         endAt: toIso(f.endAt),
         budgetInr: f.budgetInr,
       });
-      router.push(status === "IN_REVIEW" ? "/admin/ads?view=review" : "/admin/ads");
+      router.push(status === "IN_REVIEW" ? "/desk/ads?view=review" : "/desk/ads");
       router.refresh();
     } catch (e) {
       notify((e as Error).message, true);
@@ -154,19 +219,19 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
       chip: "Sponsored",
       initial: (adv?.name ?? f.name ?? "A").trim().charAt(0).toUpperCase() || "A",
       source: adv?.name ?? "Your advertiser",
-      time: "Sponsored",
+      time: FORMAT_LABEL[f.format] ?? "Sponsored",
       title: f.headline || "Your headline appears here",
       body: f.body || "Add a short description. Keep it to a couple of lines.",
       heroUrl: f.imageUrl || null,
       tint: pick.tint,
       cta: f.ctaLabel || "Learn more",
     }),
-    [adv, f.name, f.headline, f.body, f.imageUrl, f.ctaLabel, pick.tint]
+    [adv, f.name, f.headline, f.body, f.imageUrl, f.ctaLabel, f.format, pick.tint]
   );
 
   return (
     <>
-      <PageHeader title="New campaign" crumb={[{ label: "Ads & sponsored", href: "/admin/ads" }, { label: "New campaign" }]}>
+      <PageHeader title="New campaign" crumb={[{ label: "Ads & sponsored", href: "/desk/ads" }, { label: "New campaign" }]}>
         <button className="btn" disabled={!!busy} onClick={() => submit("DRAFT")}>
           {busy === "draft" ? "Saving…" : "Save draft"}
         </button>
@@ -181,16 +246,13 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
             <h2>1 · Format</h2>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
               {PICKS.map((p) => {
-                const ready = p.id === "SPONSORED_CARD";
                 const on = p.id === f.format;
                 return (
                   <button
                     key={p.id}
                     type="button"
                     aria-pressed={on}
-                    disabled={!ready}
-                    title={ready ? undefined : "Not in feed yet"}
-                    onClick={() => ready && set("format", p.id)}
+                    onClick={() => set("format", p.id)}
                     style={{
                       textAlign: "left",
                       border: `2px solid ${on ? "var(--brand)" : "var(--line)"}`,
@@ -201,13 +263,12 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
                       flexDirection: "column",
                       gap: 3,
                       color: "var(--ink)",
-                      cursor: ready ? "pointer" : "not-allowed",
+                      cursor: "pointer",
                       font: "inherit",
-                      opacity: ready ? 1 : 0.55,
                     }}
                   >
                     <span style={{ fontSize: 14, fontWeight: 700 }}>{p.name}</span>
-                    <span style={{ fontSize: 12, color: "var(--grey-600)" }}>{ready ? p.price : "Not in feed yet"}</span>
+                    <span style={{ fontSize: 12, color: "var(--grey-600)" }}>{p.price}</span>
                   </button>
                 );
               })}
@@ -261,6 +322,112 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
                   </span>
                 </div>
               </div>
+
+              {f.format === "VIDEO" && (
+                <>
+                  <label className="field full">
+                    <span className="label">Video URL</span>
+                    <input className="input" type="url" value={f.videoUrl} onChange={(e) => set("videoUrl", e.target.value)} placeholder="https://…/ad.mp4" />
+                  </label>
+                  <label className="field">
+                    <span className="label">Duration (seconds)</span>
+                    <input className="input" type="number" min={1} max={120} value={f.durationSec} onChange={(e) => set("durationSec", e.target.value)} />
+                  </label>
+                </>
+              )}
+
+              {f.format === "CAROUSEL" && (
+                <div className="field full" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <span className="label">Carousel tiles (2–6)</span>
+                  {tiles.map((t, i) => (
+                    <div key={i} className="form-grid" style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 10 }}>
+                      <label className="field">
+                        <span className="label">Title</span>
+                        <input
+                          className="input"
+                          value={t.title}
+                          onChange={(e) => setTiles((prev) => prev.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))}
+                        />
+                      </label>
+                      <label className="field">
+                        <span className="label">Price</span>
+                        <input
+                          className="input"
+                          value={t.price}
+                          onChange={(e) => setTiles((prev) => prev.map((x, j) => (j === i ? { ...x, price: e.target.value } : x)))}
+                        />
+                      </label>
+                      <label className="field full">
+                        <span className="label">Image URL</span>
+                        <input
+                          className="input"
+                          value={t.imageUrl}
+                          onChange={(e) => setTiles((prev) => prev.map((x, j) => (j === i ? { ...x, imageUrl: e.target.value } : x)))}
+                        />
+                      </label>
+                      <label className="field full">
+                        <span className="label">Tile link</span>
+                        <input
+                          className="input"
+                          value={t.url}
+                          onChange={(e) => setTiles((prev) => prev.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))}
+                        />
+                      </label>
+                    </div>
+                  ))}
+                  <div className="actions">
+                    <button
+                      type="button"
+                      className="btn sm"
+                      disabled={tiles.length >= 6}
+                      onClick={() => setTiles((p) => [...p, { title: "", price: "", imageUrl: "", url: "" }])}
+                    >
+                      Add tile
+                    </button>
+                    <button type="button" className="btn sm" disabled={tiles.length <= 2} onClick={() => setTiles((p) => p.slice(0, -1))}>
+                      Remove last
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {f.format === "LOCAL_BUSINESS" && (
+                <>
+                  <label className="field">
+                    <span className="label">Phone</span>
+                    <input className="input" value={f.phone} onChange={(e) => set("phone", e.target.value)} placeholder="+91…" />
+                  </label>
+                  <label className="field">
+                    <span className="label">WhatsApp</span>
+                    <input className="input" value={f.whatsapp} onChange={(e) => set("whatsapp", e.target.value)} placeholder="91XXXXXXXXXX" />
+                  </label>
+                  <label className="field full">
+                    <span className="label">Maps URL</span>
+                    <input className="input" type="url" value={f.mapsUrl} onChange={(e) => set("mapsUrl", e.target.value)} placeholder="https://maps.google.com/…" />
+                  </label>
+                  <label className="field">
+                    <span className="label">Hours</span>
+                    <input className="input" value={f.hours} onChange={(e) => set("hours", e.target.value)} placeholder="9am–9pm" />
+                  </label>
+                </>
+              )}
+
+              {f.format === "LEAD_FORM" && (
+                <>
+                  <label className="field full">
+                    <span className="label">Lead fields (comma-separated)</span>
+                    <input className="input" value={f.leadFields} onChange={(e) => set("leadFields", e.target.value)} placeholder="name,phone" />
+                  </label>
+                  <label className="field full">
+                    <span className="label">Consent text (optional)</span>
+                    <input className="input" value={f.consentText} onChange={(e) => set("consentText", e.target.value)} />
+                  </label>
+                  <label className="field full">
+                    <span className="label">Thank-you message</span>
+                    <input className="input" value={f.thankYou} onChange={(e) => set("thankYou", e.target.value)} placeholder="Thanks — we will call you back." />
+                  </label>
+                </>
+              )}
             </div>
           </div>
 

@@ -247,17 +247,61 @@ export type AdLike = {
   advertiser?: { name?: string | null } | null;
 };
 
-export function serializeAd(a: AdLike) {
+type AdCreativeLike = {
+  videoUrl?: string;
+  durationSec?: number;
+  posterUrl?: string;
+  tiles?: Array<{ title?: string; name?: string; imageUrl?: string; price?: string; url?: string }>;
+  phone?: string;
+  whatsapp?: string;
+  mapsUrl?: string;
+  hours?: string;
+  fields?: string[];
+  consentText?: string;
+  thankYou?: string;
+};
+
+function normalizeCreative(raw: unknown): AdCreativeLike | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  return raw as AdCreativeLike;
+}
+
+export function serializeAd(a: AdLike & { creative?: unknown }) {
+  const creative = normalizeCreative(a.creative);
+  const tiles = (creative?.tiles ?? []).map((t) => ({
+    name: (t.title || t.name || "").trim(),
+    title: (t.title || t.name || "").trim(),
+    price: t.price ?? "",
+    imageUrl: t.imageUrl ?? null,
+    url: t.url ?? null,
+  }));
+  const duration =
+    creative?.durationSec != null && Number.isFinite(Number(creative.durationSec))
+      ? `${Math.round(Number(creative.durationSec))}s`
+      : null;
   return {
     id: a.id,
     kind: "sponsored" as const,
     headline: a.headline ?? "",
     body: a.body ?? "",
-    imageUrl: a.imageUrl,
+    imageUrl: a.imageUrl ?? creative?.posterUrl ?? null,
     ctaUrl: a.ctaUrl,
     ctaLabel: a.ctaLabel ?? null,
     format: a.format ?? "SPONSORED_CARD",
     sponsor: a.sponsor ?? a.advertiser?.name ?? null,
+    creative: creative ?? null,
+    // Flat aliases for Reader FeedItem.fromJson
+    tiles,
+    duration,
+    videoUrl: creative?.videoUrl ?? null,
+    phone: creative?.phone ?? null,
+    whatsapp: creative?.whatsapp ?? null,
+    mapsUrl: creative?.mapsUrl ?? null,
+    hours: creative?.hours ?? null,
+    leadFields: creative?.fields ?? null,
+    consentText: creative?.consentText ?? null,
+    thankYou: creative?.thankYou ?? null,
+    subline: creative?.hours ? `Sponsored · ${creative.hours}` : null,
   };
 }
 

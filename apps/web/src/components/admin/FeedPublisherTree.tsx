@@ -39,6 +39,8 @@ const LANGS = [
   { value: "hi", label: "Hindi" },
 ];
 
+const PRODUCT_LANGS = ["en", "te", "hi"] as const;
+
 const LANG_LABEL: Record<string, string> = {
   en: "English",
   te: "Telugu",
@@ -47,6 +49,12 @@ const LANG_LABEL: Record<string, string> = {
 
 function langLabel(code: string) {
   return LANG_LABEL[code.toLowerCase()] ?? code.toUpperCase();
+}
+
+/** Languages not yet used by any feed under this publisher (ignore UI lang filter). */
+function missingLanguages(publisherFeeds: Feed[]): Array<{ value: string; label: string }> {
+  const have = new Set(publisherFeeds.map((f) => (f.language || "en").toLowerCase()));
+  return PRODUCT_LANGS.filter((c) => !have.has(c)).map((c) => ({ value: c, label: LANG_LABEL[c] }));
 }
 
 /** Group feeds by language (stable order: en, te, hi, then others). */
@@ -73,7 +81,7 @@ function byLanguage(feeds: Feed[]): Array<{ code: string; feeds: Feed[] }> {
   return codes.map((code) => ({ code, feeds: map.get(code)! }));
 }
 
-const feedFields = (publisherId?: string): Fld[] => [
+const feedFields = (publisherId?: string, language?: string): Fld[] => [
   { key: "name", label: "Section name", required: true, placeholder: "Politics, Sports, District…" },
   {
     key: "feedUrl",
@@ -88,7 +96,7 @@ const feedFields = (publisherId?: string): Fld[] => [
     label: "Language",
     type: "select",
     required: true,
-    default: "en",
+    default: language && PRODUCT_LANGS.includes(language as (typeof PRODUCT_LANGS)[number]) ? language : "en",
     options: [
       { value: "en", label: "English (en)" },
       { value: "te", label: "Telugu (te)" },
@@ -142,9 +150,27 @@ export default function FeedPublisherTree({ canEdit }: { canEdit: boolean }) {
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [lang, setLang] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({ __ungrouped: true });
-  const [modal, setModal] = useState<null | { kind: "publisher" | "feed"; row?: any; publisherId?: string }>(null);
+  const [modal, setModal] = useState<null | {
+    kind: "publisher" | "feed";
+    row?: any;
+    publisherId?: string;
+    language?: string;
+  }>(null);
+  const [langPicker, setLangPicker] = useState<null | { publisherId: string; options: Array<{ value: string; label: string }> }>(
+    null
+  );
   const { notify, toastNode } = useToast();
   const { confirm: askConfirm, promptNode } = usePrompt();
+
+  function openAddLanguage(publisherId: string) {
+    const publisherFeeds = feeds.filter((f) => f.publisherId === publisherId);
+    const options = missingLanguages(publisherFeeds);
+    if (options.length === 0) {
+      notify("All languages already added", true);
+      return;
+    }
+    setLangPicker({ publisherId, options });
+  }
 
   const load = useCallback(async () => {
     try {
@@ -308,7 +334,7 @@ export default function FeedPublisherTree({ canEdit }: { canEdit: boolean }) {
         <div style={{ padding: 18 }}>
           <EmptyState
             title="No feed sources yet"
-            hint="Add a publisher, then add feeds (RSS/Atom, Google News sitemap, XML sitemap, or JSON Feed)."
+            hint="Add a publisher, then Add language and add sections (RSS/Atom, Google News sitemap, XML sitemap, or JSON Feed)."
           />
         </div>
       ) : (
@@ -352,6 +378,9 @@ export default function FeedPublisherTree({ canEdit }: { canEdit: boolean }) {
                           <div className="spacer" />
                           {canEdit && (
                             <div className="row-actions">
+                              <button className="btn sm" type="button" onClick={() => openAddLanguage(p.id)}>
+                                Add language
+                              </button>
                               <button
                                 className="btn sm"
                                 type="button"
@@ -378,7 +407,7 @@ export default function FeedPublisherTree({ canEdit }: { canEdit: boolean }) {
                           <Fragment key={langKey}>
                             <tr style={{ background: "var(--grey-100, #eeeef0)" }}>
                               <td colSpan={7}>
-                                <div style={{ display: "flex", alignItems: "center", gap: 10, paddingLeft: 28 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 10, paddingLeft: 28, flexWrap: "wrap" }}>
                                   <button
                                     className="btn sm"
                                     type="button"
@@ -392,6 +421,16 @@ export default function FeedPublisherTree({ canEdit }: { canEdit: boolean }) {
                                   <span className="muted small">
                                     {g.feeds.length} section{g.feeds.length === 1 ? "" : "s"}
                                   </span>
+                                  <div className="spacer" />
+                                  {canEdit && (
+                                    <button
+                                      className="btn sm"
+                                      type="button"
+                                      onClick={() => setModal({ kind: "feed", publisherId: p.id, language: g.code })}
+                                    >
+                                      Add feed
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -424,7 +463,7 @@ export default function FeedPublisherTree({ canEdit }: { canEdit: boolean }) {
                         <Fragment key={langKey}>
                           <tr style={{ background: "var(--grey-100, #eeeef0)" }}>
                             <td colSpan={7}>
-                              <div style={{ display: "flex", alignItems: "center", gap: 10, paddingLeft: 28 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 10, paddingLeft: 28, flexWrap: "wrap" }}>
                                 <button
                                   className="btn sm"
                                   type="button"
@@ -438,6 +477,16 @@ export default function FeedPublisherTree({ canEdit }: { canEdit: boolean }) {
                                 <span className="muted small">
                                   {g.feeds.length} section{g.feeds.length === 1 ? "" : "s"}
                                 </span>
+                                <div className="spacer" />
+                                {canEdit && (
+                                  <button
+                                    className="btn sm"
+                                    type="button"
+                                    onClick={() => setModal({ kind: "feed", language: g.code })}
+                                  >
+                                    Add feed
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -450,6 +499,33 @@ export default function FeedPublisherTree({ canEdit }: { canEdit: boolean }) {
             </tbody>
           </table>
         </div>
+      )}
+
+      {langPicker && (
+        <Modal title="Add language" onClose={() => setLangPicker(null)}>
+          <p className="muted small" style={{ marginBottom: 12 }}>
+            Pick a language, then add the first feed section for it.
+          </p>
+          <div className="actions" style={{ flexWrap: "wrap", gap: 8 }}>
+            {langPicker.options.map((o) => (
+              <button
+                key={o.value}
+                className="btn primary"
+                type="button"
+                onClick={() => {
+                  const { publisherId } = langPicker;
+                  setLangPicker(null);
+                  setModal({ kind: "feed", publisherId, language: o.value });
+                }}
+              >
+                {o.label}
+              </button>
+            ))}
+            <button className="btn" type="button" onClick={() => setLangPicker(null)}>
+              Cancel
+            </button>
+          </div>
+        </Modal>
       )}
 
       {modal && (
@@ -466,9 +542,13 @@ export default function FeedPublisherTree({ canEdit }: { canEdit: boolean }) {
           onClose={() => setModal(null)}
         >
           <ResourceForm
-            key={`${modal.kind}-${modal.row?.id ?? "new"}-${modal.publisherId ?? ""}`}
+            key={`${modal.kind}-${modal.row?.id ?? "new"}-${modal.publisherId ?? ""}-${modal.language ?? ""}`}
             resource={modal.kind === "publisher" ? "sourcepublishers" : "sourcefeeds"}
-            fields={modal.kind === "publisher" ? publisherFields : feedFields(modal.publisherId ?? modal.row?.publisherId)}
+            fields={
+              modal.kind === "publisher"
+                ? publisherFields
+                : feedFields(modal.publisherId ?? modal.row?.publisherId, modal.language ?? modal.row?.language)
+            }
             row={modal.row}
             onCancel={() => setModal(null)}
             onDone={() => {

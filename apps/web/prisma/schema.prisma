@@ -800,6 +800,8 @@ model Campaign {
   imageUrl     String?
   ctaUrl       String?
   ctaLabel     String?
+  /// Format-specific creative payload (video, tiles, local contacts, lead fields).
+  creative     Json?
   targetReach  Reach?
   targetDistrict String?
   startAt      DateTime?
@@ -807,8 +809,20 @@ model Campaign {
   budgetInr    Float?
   impressions  Int            @default(0)
   clicks       Int            @default(0)
+  leads        AdLead[]
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
+}
+
+/// Lead-form submissions from the Reader.
+model AdLead {
+  id         String   @id @default(cuid())
+  campaignId String
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  payload    Json
+  createdAt  DateTime @default(now())
+
+  @@index([campaignId, createdAt])
 }
 
 model Invoice {

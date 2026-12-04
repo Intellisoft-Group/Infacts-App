@@ -80,7 +80,7 @@ export default function Sidebar({
   const all = groups.flatMap((g) => g.items);
   const matches = all.filter((it) => {
     const p = hrefPath(it.href);
-    const pathOk = p === "/admin" ? path === "/admin" : path === p || path.startsWith(p + "/");
+    const pathOk = p === "/desk" ? path === "/desk" : path === p || path.startsWith(p + "/");
     if (!pathOk) return false;
     if (it.query) return sp.get(it.query[0]) === it.query[1];
     if (!it.query && all.some((o) => hrefPath(o.href) === p && o.query && sp.get(o.query[0]) === o.query[1])) {
@@ -92,13 +92,13 @@ export default function Sidebar({
   const best =
     queryHit ??
     matches
-      .filter((m) => !(hrefPath(m.href) === "/admin/posts" && path.startsWith("/admin/posts/")))
+      .filter((m) => !(hrefPath(m.href) === "/desk/posts" && path.startsWith("/desk/posts/")))
       .sort((a, b) => hrefPath(b.href).length - hrefPath(a.href).length)[0];
 
   const nav = (
     <>
       <div className="sidebar-head">
-        <Link href="/admin" className="brand" onClick={() => setOpen(false)}>
+        <Link href="/desk" className="brand" onClick={() => setOpen(false)}>
           <BrandLockup size={34} tone="light" subtitle="Newsroom console" />
         </Link>
         <button type="button" className="sidebar-close" aria-label="Close menu" onClick={() => setOpen(false)}>
@@ -150,7 +150,7 @@ export default function Sidebar({
   return (
     <>
       <header className="topbar">
-        <Link href="/admin" className="topbar-brand">
+        <Link href="/desk" className="topbar-brand">
           <BrandLockup size={28} tone="dark" />
         </Link>
         <div className="topbar-actions">

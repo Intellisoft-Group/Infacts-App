@@ -260,6 +260,7 @@ export const RESOURCES: Record<string, ResDef> = {
       imageUrl: { t: "string", max: 500 },
       ctaUrl: { t: "string", max: 500 },
       ctaLabel: { t: "string", max: 40 },
+      creative: { t: "json", nullable: true },
       targetReach: { t: "enum", values: E.reach, nullable: true },
       targetDistrict: { t: "string", max: 80 },
       startAt: { t: "date", nullable: true },

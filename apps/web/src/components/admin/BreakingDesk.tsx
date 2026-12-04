@@ -110,7 +110,7 @@ export default function BreakingDesk({
                   return (
                     <tr key={i.id}>
                       <td style={{ maxWidth: 300 }}>
-                        <Link href={`/admin/posts/${i.id}`} className="cell-title clip">
+                        <Link href={`/desk/posts/${i.id}`} className="cell-title clip">
                           {i.headline}
                         </Link>
                         <span className="cell-sub">{i.location ?? "All locations"}</span>

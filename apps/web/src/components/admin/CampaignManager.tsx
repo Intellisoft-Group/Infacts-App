@@ -4,7 +4,10 @@ import ResourceManager from "./ResourceManager";
 import { CAMPAIGN_FIELDS, FORMAT_LABEL } from "./CampaignForm";
 import { Badge, fmtCompact } from "./ui";
 
-const STATUSES = ["DRAFT", "IN_REVIEW", "SCHEDULED", "LIVE", "PAUSED", "ENDED"].map((v) => ({ value: v, label: v.replace("_", " ").toLowerCase().replace(/^./, (c) => c.toUpperCase()) }));
+const STATUSES = ["DRAFT", "IN_REVIEW", "SCHEDULED", "LIVE", "PAUSED", "ENDED"].map((v) => ({
+  value: v,
+  label: v.replace("_", " ").toLowerCase().replace(/^./, (c) => c.toUpperCase()),
+}));
 const TINTS = ["#EFE6D8", "#FCEFC7", "#D7E3F4", "#F3D3CC", "#E4F3F1", "#E5EEFB"];
 
 const dm = (v: any) => (v ? new Date(v).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "");
@@ -25,16 +28,23 @@ function result(r: any) {
   return `CTR ${ctr.toFixed(1)}%`;
 }
 
-export default function CampaignManager({ canEdit, initialStatus }: { canEdit: boolean; initialStatus?: string }) {
+export default function CampaignManager({
+  canEdit,
+  reviewOnly = false,
+}: {
+  canEdit: boolean;
+  /** Locked queue of creatives waiting for approve (Creative review nav). */
+  reviewOnly?: boolean;
+}) {
   return (
     <ResourceManager
       resource="campaigns"
-      title="Campaigns"
-      aside="Higher priority fills first"
+      title={reviewOnly ? "Pending creatives" : "Campaigns"}
+      aside={reviewOnly ? "Approve to schedule · then go live from Ads" : "Higher priority fills first"}
       canEdit={canEdit}
       hideCreate
-      initialFilters={initialStatus ? { status: initialStatus } : undefined}
-      emptyText="No campaigns yet"
+      initialFilters={reviewOnly ? { status: "IN_REVIEW" } : undefined}
+      emptyText={reviewOnly ? "No creatives waiting for review" : "No campaigns yet"}
       columns={[
         {
           key: "name",
@@ -43,7 +53,11 @@ export default function CampaignManager({ canEdit, initialStatus }: { canEdit: b
             <span className="cell-thumb">
               <span
                 className="thumb"
-                style={r.imageUrl ? { backgroundImage: `url(${r.imageUrl})` } : { backgroundColor: TINTS[(r.name?.length ?? 0) % TINTS.length] }}
+                style={
+                  r.imageUrl
+                    ? { backgroundImage: `url(${r.imageUrl})` }
+                    : { backgroundColor: TINTS[(r.name?.length ?? 0) % TINTS.length] }
+                }
               />
               <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
                 <span className="cell-title">{r.name}</span>
@@ -52,9 +66,27 @@ export default function CampaignManager({ canEdit, initialStatus }: { canEdit: b
             </span>
           ),
         },
-        { key: "format", label: "Format", render: (r) => <span className="badge chip-cat">{FORMAT_LABEL[r.format] ?? r.format}</span> },
-        { key: "targetDistrict", label: "Target", render: (r) => r.targetDistrict || (r.targetReach ? String(r.targetReach).charAt(0) + String(r.targetReach).slice(1).toLowerCase() : "Everywhere") },
-        { key: "startAt", label: "Dates", render: (r) => <span className="muted" style={{ whiteSpace: "nowrap" }}>{dates(r)}</span> },
+        {
+          key: "format",
+          label: "Format",
+          render: (r) => <span className="badge chip-cat">{FORMAT_LABEL[r.format] ?? r.format}</span>,
+        },
+        {
+          key: "targetDistrict",
+          label: "Target",
+          render: (r) =>
+            r.targetDistrict ||
+            (r.targetReach ? String(r.targetReach).charAt(0) + String(r.targetReach).slice(1).toLowerCase() : "Everywhere"),
+        },
+        {
+          key: "startAt",
+          label: "Dates",
+          render: (r) => (
+            <span className="muted" style={{ whiteSpace: "nowrap" }}>
+              {dates(r)}
+            </span>
+          ),
+        },
         {
           key: "impressions",
           label: "Delivered",
@@ -71,13 +103,40 @@ export default function CampaignManager({ canEdit, initialStatus }: { canEdit: b
         { key: "status", label: "Status", render: (r) => <Badge>{r.status}</Badge> },
       ]}
       fields={CAMPAIGN_FIELDS}
-      rowActions={[
-        { label: "Approve", tone: "primary", body: { status: "SCHEDULED" }, when: { key: "status", in: ["IN_REVIEW"] } },
-        { label: "Go live", tone: "success", body: { status: "LIVE" }, when: { key: "status", in: ["DRAFT", "SCHEDULED", "PAUSED"] } },
-        { label: "Pause", body: { status: "PAUSED" }, when: { key: "status", in: ["LIVE"] } },
-        { label: "End", tone: "danger", body: { status: "ENDED" }, confirm: "End this campaign?", when: { key: "status", in: ["LIVE", "PAUSED"] } },
-      ]}
-      filters={[{ key: "status", label: "Status", options: STATUSES }]}
+      rowActions={
+        reviewOnly
+          ? [
+              {
+                label: "Approve",
+                tone: "primary",
+                body: { status: "SCHEDULED" },
+                when: { key: "status", in: ["IN_REVIEW"] },
+              },
+            ]
+          : [
+              {
+                label: "Approve",
+                tone: "primary",
+                body: { status: "SCHEDULED" },
+                when: { key: "status", in: ["IN_REVIEW"] },
+              },
+              {
+                label: "Go live",
+                tone: "success",
+                body: { status: "LIVE" },
+                when: { key: "status", in: ["DRAFT", "SCHEDULED", "PAUSED"] },
+              },
+              { label: "Pause", body: { status: "PAUSED" }, when: { key: "status", in: ["LIVE"] } },
+              {
+                label: "End",
+                tone: "danger",
+                body: { status: "ENDED" },
+                confirm: "End this campaign?",
+                when: { key: "status", in: ["LIVE", "PAUSED"] },
+              },
+            ]
+      }
+      filters={reviewOnly ? [] : [{ key: "status", label: "Status", options: STATUSES }]}
     />
   );
 }

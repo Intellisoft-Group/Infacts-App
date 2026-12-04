@@ -15,8 +15,6 @@ export const MAX_HEAD_GRAPHEMES = 85;
 
 /** Trailing joiners/punct stripped before appending ellipsis (all languages). */
 const TRAIL_PUNCT = /[,:;.\-–—|।॥۔。！？!?…]+$/u;
-/** Token ends a sentence (Latin, Indic danda, Arabic, CJK). */
-const SENT_END = /[.!?।॥۔。！？](?:["'”’»)\]\}]*)?$/u;
 
 let _segmenter: Intl.Segmenter | null | undefined;
 
@@ -73,13 +71,39 @@ function trimWords(text: string, limit: number, ellipsis = false) {
   return `${joined}.`;
 }
 
-/** Last sentence-ending punct index in text (Latin / Indic / Arabic / CJK). */
-function lastSentenceEndIndex(text: string): number {
+/** Sentence-ending punct indices (Latin / Indic / Arabic / CJK). */
+function sentenceEndIndices(text: string): number[] {
   const re = /[.!?।॥۔。！？]/gu;
-  let last = -1;
+  const ends: number[] = [];
   let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) last = m.index;
-  return last;
+  while ((m = re.exec(text)) !== null) ends.push(m.index);
+  return ends;
+}
+
+/** Last sentence-ending punct index in text. */
+function lastSentenceEndIndex(text: string): number {
+  const ends = sentenceEndIndices(text);
+  return ends.length ? ends[ends.length - 1]! : -1;
+}
+
+/** Include closing quotes/brackets after a sentence stop. */
+function extendPastClosing(text: string, stopIndex: number): number {
+  let end = stopIndex + 1;
+  while (end < text.length && /["'”’»)\]\}]/.test(text[end]!)) end += 1;
+  return end;
+}
+
+/** Keep text through the first sentence-ending stop; else the whole string. */
+export function firstSentence(text: string): string {
+  const s = text.replace(/\s+/g, " ").trim();
+  if (!s) return s;
+  const ends = sentenceEndIndices(s);
+  if (!ends.length) return s;
+  return s.slice(0, extendPastClosing(s, ends[0]!)).trim();
+}
+
+function endsWithSentenceStop(text: string): boolean {
+  return /[.!?।॥۔。！？]["'”’»)\]\}]*$/u.test(text.trim());
 }
 
 /** Drop trailing graphemes from body until headline+body ≤ maxGraphemes. */
@@ -117,38 +141,25 @@ function trimHeadlineByGraphemes(headline: string, maxHeadGraphemes: number) {
 }
 
 /**
- * Prefer ending on a complete sentence so the card stays understandable.
- * Only drop a short orphan tail (1–2 words). Do not wipe a longer outcome
- * sentence when the card only has one earlier stop (that was gutting meaning).
- * All languages (Latin / Indic / Arabic / CJK stops).
+ * Keep only complete sentences (max 2). Drop an incomplete trailing clause
+ * and drop a second sentence if it does not finish inside the trimmed text.
  */
-export function tidyTruncatedBody(body: string, maxOrphanWords = 2): string {
+export function tidyTruncatedBody(body: string): string {
   const raw = body.trim();
   if (!raw) return raw;
-  const core = raw.replace(/…+$/u, "").replace(/\.{3,}$/u, "").trim();
-  const words = wordsOf(core);
-  if (words.length === 0) return raw;
+  let core = raw.replace(/…+$/u, "").replace(/\.{3,}$/u, "").trim();
+  if (!core) return "";
 
-  let lastSent = -1;
-  let sentCount = 0;
-  for (let i = 0; i < words.length; i++) {
-    if (SENT_END.test(words[i]!)) {
-      lastSent = i;
-      sentCount += 1;
-    }
-  }
-  if (lastSent < 0) return core;
-
-  const orphans = words.length - 1 - lastSent;
-  if (orphans === 0) return words.join(" ");
-
-  // Drop tiny hanging tails only. Keep longer tails so outcome meaning survives
-  // until grapheme trim can cut on a sentence boundary.
-  if (orphans <= maxOrphanWords && sentCount >= 1) {
-    return words.slice(0, lastSent + 1).join(" ");
+  if (!endsWithSentenceStop(core)) {
+    const last = lastSentenceEndIndex(core);
+    if (last >= 0) core = core.slice(0, extendPastClosing(core, last)).trim();
   }
 
-  return words.join(" ");
+  const ends = sentenceEndIndices(core);
+  if (ends.length === 0) return core;
+  // At most two complete sentences; anything after the 2nd stop is dropped.
+  const keepThrough = ends[Math.min(ends.length, 2) - 1]!;
+  return core.slice(0, extendPastClosing(core, keepThrough)).trim();
 }
 
 /**
@@ -164,7 +175,8 @@ export function fitCardEdition(
 ): { headline: string; body: string } {
   const maxWords = opts?.maxWords ?? MAX_CARD_WORDS;
   const maxGraphemes = opts?.maxGraphemes ?? MAX_CARD_GRAPHEMES;
-  let h = headline.trim().replace(/\s+/g, " ");
+  // Headline: first full stop only (second sentence makes cards look incomplete).
+  let h = firstSentence(headline.trim().replace(/\s+/g, " "));
   let b = body.trim().replace(/\s+/g, " ");
 
   const maxHeadWords = Math.min(14, Math.max(4, Math.floor(maxWords * 0.25)));
@@ -186,11 +198,13 @@ export function fitCardEdition(
     Math.max(40, Math.floor(maxGraphemes * 0.4)),
   );
   h = trimHeadlineByGraphemes(h, maxHeadGraphemes);
+  h = firstSentence(h);
 
   b = trimBodyByGraphemes(h, b, maxGraphemes);
   b = tidyTruncatedBody(b);
-  // Tidy can re-expand — hard clamp again.
+  // Tidy may leave more room — hard clamp again, then re-polish.
   b = trimBodyByGraphemes(h, b, maxGraphemes);
+  b = tidyTruncatedBody(b);
   // Never leave a trailing ellipsis on card body.
   b = b.replace(/…+$/u, "").replace(/\.{3,}$/u, "").trim();
 
@@ -198,6 +212,7 @@ export function fitCardEdition(
   while (combinedGraphemeLength(h, b) > maxGraphemes && wordsOf(h).length > 3) {
     h = trimWords(h, wordsOf(h).length - 1).replace(/\.$/, "");
     b = trimBodyByGraphemes(h, b, maxGraphemes);
+    b = tidyTruncatedBody(b);
   }
 
   return { headline: h, body: b };

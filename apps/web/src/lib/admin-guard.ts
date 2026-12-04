@@ -104,7 +104,7 @@ export async function requirePage(area: AdminArea) {
   if (!ctx) redirect(staffLoginHref());
   const level = levelOf(ctx, area);
   // "Hidden from the menu. Direct links land here." — AccessStates · No access
-  if (!canView(level)) redirect("/admin/access?area=" + area);
+  if (!canView(level)) redirect("/desk/access?area=" + area);
   return { ctx, level, canEdit: canEdit(level) };
 }
 

@@ -208,7 +208,7 @@ export default function NewsArticlesTable({ rows, canEdit }: { rows: NewsArticle
                   <div className="cell-thumb">
                     <span className="thumb" style={s.heroUrl ? { backgroundImage: `url("${s.heroUrl}")` } : { backgroundColor: s.tint }} />
                     <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                      <Link href={`/admin/posts/${s.id}`} className="cell-title clip">
+                      <Link href={`/desk/posts/${s.id}`} className="cell-title clip">
                         {s.headline}
                       </Link>
                       <span className="cell-sub">
@@ -242,7 +242,7 @@ export default function NewsArticlesTable({ rows, canEdit }: { rows: NewsArticle
                 <td className="num">{fmtCompact(s.shareCount)}</td>
                 <td>
                   <div className="row-actions">
-                    <Link href={`/admin/posts/${s.id}`} className="btn sm">
+                    <Link href={`/desk/posts/${s.id}`} className="btn sm">
                       {canEdit ? "Edit" : "View"}
                     </Link>
                     {canEdit && s.status === "IN_REVIEW" && (
