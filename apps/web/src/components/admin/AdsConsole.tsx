@@ -92,7 +92,7 @@ export default function AdsConsole({
         </div>
         <div className="form-grid">
           <label className="field" style={{ marginBottom: 0 }}>
-            <span className="label">Max ads per reader per day</span>
+            <span className="label">Max ads per feed page</span>
             <select
               className="select"
               value={maxPerDay}
@@ -100,7 +100,7 @@ export default function AdsConsole({
               onChange={(e) => {
                 const n = Number(e.target.value);
                 setMax(n);
-                save({ maxPerDay: n }, "Saved");
+                save({ maxPerDay: n }, `Saved · max ${n} ads per feed page`);
               }}
             >
               {maxOptions.map((n) => (
@@ -118,7 +118,8 @@ export default function AdsConsole({
           </label>
         </div>
         <p className="muted small" style={{ margin: 0 }}>
-          Feed inserts at most one ad every N cards from live campaigns. Extra placement rules are not automated yet.
+          One ad after every N news cards, capped by max ads per feed page. Formats default on unless toggled off.
+          Daily per-reader caps are not enforced yet — this setting is a page cap only.
         </p>
         {!canEdit && <span className="muted small">View only — you can&apos;t change the feed frequency.</span>}
       </section>

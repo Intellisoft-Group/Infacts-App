@@ -1,7 +1,9 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import ResourceManager from "./ResourceManager";
+import CampaignEditForm from "./CampaignEditForm";
 import { CAMPAIGN_FIELDS, FORMAT_LABEL } from "./CampaignForm";
+import { creativeLiveBlockReason } from "@/lib/ad-creative";
 import { Badge, fmtCompact } from "./ui";
 
 const STATUSES = ["DRAFT", "IN_REVIEW", "SCHEDULED", "LIVE", "PAUSED", "ENDED"].map((v) => ({
@@ -22,10 +24,22 @@ function flightPct(r: any) {
   if (e <= s) return 0;
   return Math.max(0, Math.min(100, Math.round(((Date.now() - s) / (e - s)) * 100)));
 }
+function liveBlock(r: any): string | null {
+  return creativeLiveBlockReason(String(r.format || ""), r.creative, {
+    headline: r.headline,
+    imageUrl: r.imageUrl,
+    ctaUrl: r.ctaUrl,
+  });
+}
 function result(r: any) {
-  if (!r.impressions) return "—";
-  const ctr = ((r.clicks ?? 0) / r.impressions) * 100;
-  return `CTR ${ctr.toFixed(1)}%`;
+  const parts: string[] = [];
+  if (r.impressions) {
+    const ctr = ((r.clicks ?? 0) / r.impressions) * 100;
+    parts.push(`CTR ${ctr.toFixed(1)}%`);
+  }
+  if (r.format === "VIDEO" && r.completedViews) parts.push(`${fmtCompact(r.completedViews)} completed`);
+  if (r.format === "LEAD_FORM" && r.leadsCount) parts.push(`${fmtCompact(r.leadsCount)} leads`);
+  return parts.length ? parts.join(" · ") : "—";
 }
 
 export default function CampaignManager({
@@ -40,11 +54,13 @@ export default function CampaignManager({
     <ResourceManager
       resource="campaigns"
       title={reviewOnly ? "Pending creatives" : "Campaigns"}
-      aside={reviewOnly ? "Approve to schedule · then go live from Ads" : "Higher priority fills first"}
+      aside={reviewOnly ? "Approve to schedule · then go live from Ads" : "Views = Reader focus · served = feed insert"}
       canEdit={canEdit}
       hideCreate
       initialFilters={reviewOnly ? { status: "IN_REVIEW" } : undefined}
       emptyText={reviewOnly ? "No creatives waiting for review" : "No campaigns yet"}
+      fields={CAMPAIGN_FIELDS}
+      renderEdit={({ row, onDone, onCancel }) => <CampaignEditForm row={row} onDone={onDone} onCancel={onCancel} />}
       columns={[
         {
           key: "name",
@@ -92,7 +108,14 @@ export default function CampaignManager({
           label: "Delivered",
           render: (r) => (
             <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span>{r.impressions ? `${fmtCompact(r.impressions)} views` : "—"}</span>
+              <span>
+                {r.impressions ? `${fmtCompact(r.impressions)} views` : "—"}
+                {r.served ? (
+                  <span className="muted" style={{ marginLeft: 6, fontSize: 12 }}>
+                    · {fmtCompact(r.served)} served
+                  </span>
+                ) : null}
+              </span>
               <span className="progress" title="Share of the flight elapsed">
                 <i style={{ width: `${flightPct(r)}%` }} />
               </span>
@@ -100,9 +123,21 @@ export default function CampaignManager({
           ),
         },
         { key: "clicks", label: "Result", render: (r) => result(r) },
-        { key: "status", label: "Status", render: (r) => <Badge>{r.status}</Badge> },
+        {
+          key: "status",
+          label: "Status",
+          render: (r) => (
+            <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <Badge>{r.status}</Badge>
+              {liveBlock(r) && (r.status === "SCHEDULED" || r.status === "DRAFT" || r.status === "PAUSED") ? (
+                <span className="muted" style={{ fontSize: 11, maxWidth: 140 }} title={liveBlock(r) ?? undefined}>
+                  LIVE blocked
+                </span>
+              ) : null}
+            </span>
+          ),
+        },
       ]}
-      fields={CAMPAIGN_FIELDS}
       rowActions={
         reviewOnly
           ? [
@@ -125,6 +160,10 @@ export default function CampaignManager({
                 tone: "success",
                 body: { status: "LIVE" },
                 when: { key: "status", in: ["DRAFT", "SCHEDULED", "PAUSED"] },
+                guard: (r) => {
+                  const reason = liveBlock(r);
+                  return reason ? `Cannot go LIVE: ${reason}` : null;
+                },
               },
               { label: "Pause", body: { status: "PAUSED" }, when: { key: "status", in: ["LIVE"] } },
               {

@@ -25,7 +25,11 @@ export async function getFeedAdFormats(): Promise<AdFormat[]> {
   });
 }
 
-/** Max ad slots inserted per feed response (uses desk "max per reader per day" setting). */
+/**
+ * Max ad slots inserted per feed page response.
+ * Desk setting key remains `ads.maxPerReaderPerDay` for backwards compatibility;
+ * product meaning is per feed page (not a daily reader store).
+ */
 export async function getMaxAdsPerFeedPage(): Promise<number> {
   const n = await getSetting<number>("ads.maxPerReaderPerDay", 30);
   const v = Math.trunc(Number(n) || 30);

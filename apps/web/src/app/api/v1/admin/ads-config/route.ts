@@ -21,7 +21,7 @@ export const PUT = wrap(async (req) => {
   }
   if (b.maxPerDay !== undefined) {
     const n = Math.round(Number(b.maxPerDay));
-    if (!Number.isFinite(n) || n < 1 || n > 200) throw new ApiError("Max ads per day must be 1–200", 422);
+    if (!Number.isFinite(n) || n < 1 || n > 200) throw new ApiError("Max ads per feed page must be 1–200", 422);
     await setSetting("ads.maxPerReaderPerDay", n);
     changed.push("ads.maxPerReaderPerDay");
   }

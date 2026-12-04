@@ -77,7 +77,11 @@ export const POST = wrap<Ctx>(async (req, { params }) => {
     throw new ApiError("claimText, claimUrl or imageUrl required", 422);
   }
   if (res.model === "campaign") {
+    const { foldCreativeFromBody } = await import("@/lib/ad-events");
     const { feedLiveBlockReason } = await import("@/lib/campaigns");
+    const format = String(data.format ?? "SPONSORED_CARD");
+    const creative = foldCreativeFromBody(format, body as Record<string, unknown>, data.creative);
+    if (creative !== undefined) data.creative = creative;
     const block = feedLiveBlockReason(data);
     if (block) throw new ApiError(block, 422);
   }

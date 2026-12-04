@@ -807,8 +807,15 @@ model Campaign {
   startAt      DateTime?
   endAt        DateTime?
   budgetInr    Float?
-  impressions  Int            @default(0)
-  clicks       Int            @default(0)
+  /// Feed JSON insertions (not reader views).
+  served         Int          @default(0)
+  /// Client view impressions (Reader focused ≥ ~2s).
+  impressions    Int          @default(0)
+  clicks         Int          @default(0)
+  /// VIDEO ads: progress ≥ ~90% once per play-through window.
+  completedViews Int          @default(0)
+  /// Accepted lead-form conversions (after soft dedupe).
+  leadsCount     Int          @default(0)
   leads        AdLead[]
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt

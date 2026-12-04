@@ -98,8 +98,8 @@ export const GET = wrap(async (req) => {
     case "campaigns": {
       const rows = await prisma.campaign.findMany({ orderBy: { createdAt: "desc" }, include: { advertiser: true } });
       body = csv(
-        ["id", "advertiser", "name", "format", "status", "impressions", "clicks", "budgetInr", "startAt", "endAt"],
-        rows.map((c) => [c.id, c.advertiser.name, c.name, c.format, c.status, c.impressions, c.clicks, c.budgetInr, c.startAt, c.endAt])
+        ["id", "advertiser", "name", "format", "status", "served", "impressions", "clicks", "completedViews", "leadsCount", "budgetInr", "startAt", "endAt"],
+        rows.map((c) => [c.id, c.advertiser.name, c.name, c.format, c.status, c.served, c.impressions, c.clicks, c.completedViews, c.leadsCount, c.budgetInr, c.startAt, c.endAt])
       );
       break;
     }

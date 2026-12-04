@@ -1,11 +1,17 @@
 /**
- * Ensure LIVE campaigns across in-feed formats serialize correctly into the feed.
+ * Ensure LIVE campaigns across in-feed formats serialize correctly into the feed,
+ * and that impression / complete / lead metering works.
  * Usage: cd apps/web && npx tsx scripts/smoke-ads.ts
  */
 import { prisma } from "../src/lib/prisma";
 import { buildFeed } from "../src/lib/feed";
 import { publishDueCampaigns, FEED_AD_FORMATS } from "../src/lib/campaigns";
 import { serializeAd } from "../src/lib/serializers";
+import {
+  recordAdCompletedView,
+  recordAdImpression,
+  submitAdLead,
+} from "../src/lib/ad-events";
 import type { AdFormat } from "@prisma/client";
 
 async function main() {
@@ -106,6 +112,11 @@ async function main() {
   const before = await prisma.campaign.findFirst({
     where: { advertiserId: advertiser.id, name: "Smoke sponsored card" },
   });
+  if (!before) throw new Error("missing smoke sponsored campaign");
+
+  const servedBefore = before.served;
+  const impressionsBefore = before.impressions;
+
   const feed = await buildFeed({ page: 1, pageSize: 12, language: "en" });
   const ads = feed.items.filter((i) => i.type === "ad");
   console.log(`[smoke-ads] feed items=${feed.items.length} ads=${ads.length} every=${feed.adEvery}`);
@@ -113,7 +124,7 @@ async function main() {
   if (ads.length === 0) {
     const stories = feed.items.filter((i) => i.type === "story").length;
     throw new Error(
-      `No ads in feed (stories=${stories}). Need at least ${feed.adEvery} published stories so a slot fires.`
+      `No ads in feed (stories=${stories}). Need at least ${feed.adEvery} published stories so a slot fires.`,
     );
   }
 
@@ -123,17 +134,98 @@ async function main() {
   if (!payload.sponsor) throw new Error("serializeAd missing sponsor");
   if (!payload.format) throw new Error("serializeAd missing format");
   console.log(
-    `[smoke-ads] feed ad id=${payload.id} format=${payload.format} sponsor=${payload.sponsor}`
+    `[smoke-ads] feed ad id=${payload.id} format=${payload.format} sponsor=${payload.sponsor}`,
   );
 
-  if (before) {
-    await prisma.campaign.updateMany({ where: { id: before.id }, data: { clicks: { increment: 1 } } });
-    const after = await prisma.campaign.findUnique({ where: { id: before.id }, select: { clicks: true } });
-    if ((after?.clicks ?? 0) !== before.clicks + 1) {
-      throw new Error(`click increment failed before=${before.clicks} after=${after?.clicks}`);
-    }
-    console.log(`[smoke-ads] click ok clicks=${after?.clicks}`);
+  const afterServe = await prisma.campaign.findUnique({
+    where: { id: before.id },
+    select: { served: true, impressions: true, clicks: true },
+  });
+  if ((afterServe?.served ?? 0) < servedBefore) {
+    throw new Error(`served should not drop before=${servedBefore} after=${afterServe?.served}`);
   }
+  // Feed insert must bump served, not impressions.
+  if (ads.some((a) => a.type === "ad" && a.ad.id === before.id)) {
+    if ((afterServe?.served ?? 0) <= servedBefore) {
+      throw new Error(`expected served increment for sponsored card`);
+    }
+    if ((afterServe?.impressions ?? 0) !== impressionsBefore) {
+      throw new Error(
+        `feed must not bump impressions (before=${impressionsBefore} after=${afterServe?.impressions})`,
+      );
+    }
+    console.log(`[smoke-ads] serve ok served=${afterServe?.served} impressions unchanged=${impressionsBefore}`);
+  } else {
+    console.log(`[smoke-ads] sponsored card not in this page — skip served assert (other formats ok)`);
+  }
+
+  const impressionOk = await recordAdImpression(before.id);
+  if (!impressionOk) throw new Error("recordAdImpression failed");
+  const afterImp = await prisma.campaign.findUnique({
+    where: { id: before.id },
+    select: { impressions: true },
+  });
+  if ((afterImp?.impressions ?? 0) !== impressionsBefore + 1) {
+    throw new Error(`impression increment failed before=${impressionsBefore} after=${afterImp?.impressions}`);
+  }
+  console.log(`[smoke-ads] impression ok impressions=${afterImp?.impressions}`);
+
+  await prisma.campaign.updateMany({ where: { id: before.id }, data: { clicks: { increment: 1 } } });
+  const afterClick = await prisma.campaign.findUnique({ where: { id: before.id }, select: { clicks: true } });
+  if ((afterClick?.clicks ?? 0) !== before.clicks + 1) {
+    throw new Error(`click increment failed before=${before.clicks} after=${afterClick?.clicks}`);
+  }
+  console.log(`[smoke-ads] click ok clicks=${afterClick?.clicks}`);
+
+  const video = await prisma.campaign.findFirst({
+    where: { advertiserId: advertiser.id, name: "Smoke video ad" },
+  });
+  if (!video) throw new Error("missing video campaign");
+  const cvBefore = video.completedViews;
+  const completeOk = await recordAdCompletedView(video.id);
+  if (!completeOk) throw new Error("recordAdCompletedView failed");
+  const afterCv = await prisma.campaign.findUnique({
+    where: { id: video.id },
+    select: { completedViews: true },
+  });
+  if ((afterCv?.completedViews ?? 0) !== cvBefore + 1) {
+    throw new Error(`completedViews failed before=${cvBefore} after=${afterCv?.completedViews}`);
+  }
+  console.log(`[smoke-ads] complete ok completedViews=${afterCv?.completedViews}`);
+
+  const lead = await prisma.campaign.findFirst({
+    where: { advertiserId: advertiser.id, name: "Smoke lead form" },
+  });
+  if (!lead) throw new Error("missing lead campaign");
+  const leadsBefore = lead.leadsCount;
+  const phone = `9${String(Date.now()).slice(-9)}`;
+  const lead1 = await submitAdLead(lead.id, {
+    name: "Smoke Tester",
+    phone,
+    consent: true,
+  });
+  if (!lead1.ok || lead1.duplicate) throw new Error("lead submit should create");
+  const afterLead = await prisma.campaign.findUnique({
+    where: { id: lead.id },
+    select: { leadsCount: true, clicks: true },
+  });
+  if ((afterLead?.leadsCount ?? 0) !== leadsBefore + 1) {
+    throw new Error(`leadsCount failed before=${leadsBefore} after=${afterLead?.leadsCount}`);
+  }
+  const lead2 = await submitAdLead(lead.id, {
+    name: "Smoke Tester Again",
+    phone,
+    consent: true,
+  });
+  if (!lead2.duplicate) throw new Error("expected soft phone dedupe");
+  const afterDedupe = await prisma.campaign.findUnique({
+    where: { id: lead.id },
+    select: { leadsCount: true },
+  });
+  if ((afterDedupe?.leadsCount ?? 0) !== leadsBefore + 1) {
+    throw new Error("dedupe must not bump leadsCount");
+  }
+  console.log(`[smoke-ads] lead ok leadsCount=${afterDedupe?.leadsCount} dedupe=yes`);
 
   console.log("[smoke-ads] PASS");
 }

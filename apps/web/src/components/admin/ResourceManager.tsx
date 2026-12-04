@@ -54,6 +54,8 @@ type RowAct = {
   confirm?: string;
   tone?: "danger" | "primary" | "success";
   when?: { key: string; in: unknown[] };
+  /** Return a message to block the action (shown as toast). */
+  guard?: (row: any) => string | null;
 };
 type FilterDef = { key: string; label: string; options: Opt[] };
 
@@ -333,6 +335,7 @@ export default function ResourceManager({
   initialFilters,
   hideCreate,
   aside,
+  renderEdit,
 }: {
   resource: string;
   title?: string;
@@ -357,6 +360,8 @@ export default function ResourceManager({
   limit?: number;
   createHref?: string;
   plain?: boolean;
+  /** Custom edit modal body (format-aware campaign editor, etc.). */
+  renderEdit?: (args: { row: any; onDone: () => void; onCancel: () => void }) => React.ReactNode;
 }) {
   const [items, setItems] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
@@ -390,6 +395,11 @@ export default function ResourceManager({
   }, [load, q]);
 
   async function act(row: any, a: RowAct) {
+    const blocked = a.guard?.(row);
+    if (blocked) {
+      notify(blocked, true);
+      return;
+    }
     if (a.confirm) {
       const ok = await askConfirm({
         title: a.label,
@@ -430,7 +440,7 @@ export default function ResourceManager({
 
   const pages = Math.max(1, Math.ceil(total / limit));
   const hasActions = rowActions.length > 0 || canEdit;
-  const canMutate = canEdit && fields.length > 0;
+  const canMutate = canEdit && (fields.length > 0 || !!renderEdit);
   const body = (
       <>
         <div className="toolbar">
@@ -584,21 +594,33 @@ export default function ResourceManager({
       {body}
       {modal && (
         <Modal title={modal.row ? `Edit ${title ?? resource}` : `${createLabel} ${title ?? ""}`} onClose={() => setModal(null)}>
-          <ResourceForm
-            resource={resource}
-            fields={
-              !modal.row && total === 0 && emptyDefaults
-                ? fields.map((f) => (f.key in emptyDefaults ? { ...f, default: emptyDefaults[f.key] } : f))
-                : fields
-            }
-            row={modal.row}
-            onCancel={() => setModal(null)}
-            onDone={() => {
-              setModal(null);
-              notify("Saved");
-              load();
-            }}
-          />
+          {modal.row && renderEdit ? (
+            renderEdit({
+              row: modal.row,
+              onCancel: () => setModal(null),
+              onDone: () => {
+                setModal(null);
+                notify("Saved");
+                load();
+              },
+            })
+          ) : (
+            <ResourceForm
+              resource={resource}
+              fields={
+                !modal.row && total === 0 && emptyDefaults
+                  ? fields.map((f) => (f.key in emptyDefaults ? { ...f, default: emptyDefaults[f.key] } : f))
+                  : fields
+              }
+              row={modal.row}
+              onCancel={() => setModal(null)}
+              onDone={() => {
+                setModal(null);
+                notify("Saved");
+                load();
+              }}
+            />
+          )}
         </Modal>
       )}
       {promptNode}

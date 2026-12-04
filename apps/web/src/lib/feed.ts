@@ -202,12 +202,12 @@ export async function buildFeed(opts: {
     }
   });
   if (usedAds.length) {
-    // Count each slot insertion (same campaign can appear more than once).
+    // Feed serve only — true view impressions come from POST /ads/[id]/impression.
     const counts = new Map<string, number>();
     for (const id of usedAds) counts.set(id, (counts.get(id) ?? 0) + 1);
     await Promise.all(
       [...counts.entries()].map(([id, n]) =>
-        prisma.campaign.update({ where: { id }, data: { impressions: { increment: n } } }),
+        prisma.campaign.update({ where: { id }, data: { served: { increment: n } } }),
       ),
     );
   }

@@ -41,6 +41,7 @@ export const PATCH = wrap<Ctx>(async (req, { params }) => {
     if (res.model === "factCheckClaim" && "verdict" in data) data.reviewedBy = ctx.userId;
     if (res.model === "invoice" && data.status === "paid" && !data.paidAt) data.paidAt = new Date();
     if (res.model === "campaign") {
+      const { foldCreativeFromBody } = await import("@/lib/ad-events");
       const { feedLiveBlockReason } = await import("@/lib/campaigns");
       const c = row as {
         format?: string;
@@ -49,6 +50,9 @@ export const PATCH = wrap<Ctx>(async (req, { params }) => {
         imageUrl?: string | null;
         ctaUrl?: string | null;
       };
+      const format = String(data.format ?? c.format ?? "SPONSORED_CARD");
+      const creative = foldCreativeFromBody(format, body as Record<string, unknown>, c.creative);
+      if (creative !== undefined) data.creative = creative;
       const block = feedLiveBlockReason(data, {
         format: c.format,
         creative: c.creative,
