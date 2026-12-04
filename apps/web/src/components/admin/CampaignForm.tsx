@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { adminApi, call, csrfHeaders, useToast } from "./client";
 import type { Fld } from "./ResourceManager";
 import { PageHeader } from "./ui";
-import StoryCard from "../StoryCard";
+import AdFeedPreview from "./AdFeedPreview";
 
 export const FORMAT_LABEL: Record<string, string> = {
   SPONSORED_CARD: "Sponsored card",
@@ -214,47 +214,44 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
     }
   }
 
-  const preview = useMemo(() => {
-    const formatLabel = FORMAT_LABEL[f.format] ?? "Sponsored";
-    const ctaDefault =
-      f.format === "LEAD_FORM"
-        ? "Submit"
-        : f.format === "LOCAL_BUSINESS"
-          ? "Call now"
-          : f.format === "VIDEO"
-            ? "Watch"
-            : "Learn more";
-    const bodyFallback =
-      f.format === "VIDEO" && f.videoUrl
-        ? "Video ad — poster shows in feed; tap opens playback."
-        : f.format === "CAROUSEL"
-          ? `Carousel · ${tiles.filter((t) => t.title.trim()).length || 2} tiles in feed.`
-          : "Add a short description. Keep it to a couple of lines.";
-    return {
-      chip: "Sponsored",
-      initial: (adv?.name ?? f.name ?? "A").trim().charAt(0).toUpperCase() || "A",
-      source: adv?.name ?? "Your advertiser",
-      time: formatLabel,
-      title: f.headline || "Your headline appears here",
-      body: f.body || bodyFallback,
-      heroUrl: f.imageUrl || null,
+  const preview = useMemo(
+    () => ({
+      format: f.format,
+      sponsor: adv?.name ?? "Your advertiser",
+      headline: f.headline,
+      body: f.body,
+      imageUrl: f.imageUrl || null,
       tint: pick.tint,
-      cta: f.ctaLabel.trim() || ctaDefault,
-      readHref: f.ctaUrl.trim() || undefined,
-    };
-  }, [
-    adv,
-    f.name,
-    f.headline,
-    f.body,
-    f.imageUrl,
-    f.ctaLabel,
-    f.ctaUrl,
-    f.format,
-    f.videoUrl,
-    pick.tint,
-    tiles,
-  ]);
+      ctaLabel: f.ctaLabel,
+      videoUrl: f.videoUrl,
+      durationSec: f.durationSec,
+      tiles,
+      phone: f.phone,
+      whatsapp: f.whatsapp,
+      mapsUrl: f.mapsUrl,
+      hours: f.hours,
+      leadFields: f.leadFields,
+      consentText: f.consentText,
+    }),
+    [
+      adv,
+      f.format,
+      f.headline,
+      f.body,
+      f.imageUrl,
+      f.ctaLabel,
+      f.videoUrl,
+      f.durationSec,
+      f.phone,
+      f.whatsapp,
+      f.mapsUrl,
+      f.hours,
+      f.leadFields,
+      f.consentText,
+      pick.tint,
+      tiles,
+    ],
+  );
 
   return (
     <>
@@ -275,7 +272,7 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
           <div className="phone">
             <div className="phone-screen">
               <div className="phone-scale">
-                <StoryCard item={preview} fitBody={false} />
+                <AdFeedPreview {...preview} />
               </div>
             </div>
           </div>
