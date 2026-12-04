@@ -593,7 +593,11 @@ export default function ResourceManager({
       )}
       {body}
       {modal && (
-        <Modal title={modal.row ? `Edit ${title ?? resource}` : `${createLabel} ${title ?? ""}`} onClose={() => setModal(null)}>
+        <Modal
+          title={modal.row ? `Edit ${title ?? resource}` : `${createLabel} ${title ?? ""}`}
+          onClose={() => setModal(null)}
+          wide={!!(modal.row && renderEdit)}
+        >
           {modal.row && renderEdit ? (
             renderEdit({
               row: modal.row,

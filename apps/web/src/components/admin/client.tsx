@@ -67,7 +67,17 @@ export function useToast() {
   return { notify, toastNode: node };
 }
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Modal({
+  title,
+  onClose,
+  children,
+  wide,
+}: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+  wide?: boolean;
+}) {
   useEffect(() => {
     document.body.classList.add("modal-open");
     const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -79,7 +89,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   }, [onClose]);
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
+      <div className={`modal${wide ? " wide" : ""}`}>
         <h2>{title}</h2>
         {children}
       </div>

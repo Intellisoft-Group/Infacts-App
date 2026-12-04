@@ -192,8 +192,8 @@ export default function CampaignEditForm({
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14, maxHeight: "70vh", overflow: "auto" }}>
-      {(f.status === "LIVE" || f.status === "SCHEDULED") && liveBlock && (
+    <div className="campaign-edit-form">
+      {(f.status === "LIVE" || f.status === "SCHEDULED" || f.status === "DRAFT" || f.status === "PAUSED") && liveBlock && (
         <div
           role="alert"
           style={{
@@ -203,14 +203,28 @@ export default function CampaignEditForm({
             border: "1px solid #E8B4A8",
             color: "#7A2E22",
             fontSize: 13.5,
+            marginBottom: 14,
           }}
         >
           Cannot go LIVE: {liveBlock}
         </div>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 160px", gap: 16 }}>
-        <div className="form-grid">
+      <div className="campaign-edit-preview">
+        <span className="eyebrow">LIVE FEED PREVIEW · full-bleed in-feed</span>
+        <div className="phone">
+          <div className="phone-screen">
+            <div className="phone-scale">
+              <AdFeedPreview {...preview} />
+            </div>
+          </div>
+        </div>
+        <span style={{ fontSize: 12.5, color: "var(--grey-600)", textAlign: "center" }}>
+          Same card readers see · {FORMAT_LABEL[f.format] ?? f.format}
+        </span>
+      </div>
+
+      <div className="form-grid">
           <label className="field">
             <span className="label">Campaign name</span>
             <input className="input" value={f.name} maxLength={120} onChange={(e) => set("name", e.target.value)} />
@@ -402,21 +416,9 @@ export default function CampaignEditForm({
             <span className="label">Budget (₹)</span>
             <input className="input" type="number" min={0} step="any" value={f.budgetInr} onChange={(e) => set("budgetInr", e.target.value)} />
           </label>
-        </div>
-
-        <aside style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-          <span className="eyebrow">PREVIEW</span>
-          <div className="phone" style={{ transform: "scale(0.55)", transformOrigin: "top center", marginBottom: -120 }}>
-            <div className="phone-screen">
-              <div className="phone-scale">
-                <AdFeedPreview {...preview} />
-              </div>
-            </div>
-          </div>
-        </aside>
       </div>
 
-      <div className="actions" style={{ justifyContent: "flex-end" }}>
+      <div className="actions" style={{ justifyContent: "flex-end", marginTop: 16 }}>
         <button type="button" className="btn" onClick={onCancel} disabled={busy}>
           Cancel
         </button>

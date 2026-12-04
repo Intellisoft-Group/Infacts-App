@@ -334,7 +334,7 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
             </div>
           </div>
           <span style={{ fontSize: 12.5, color: "var(--grey-600)", textAlign: "center", maxWidth: 300 }}>
-            Updates as you type · {FORMAT_LABEL[f.format] ?? "Ad"} · after every {every}th card
+            Full-bleed in-feed card · {FORMAT_LABEL[f.format] ?? "Ad"} · after every {every}th news card
           </span>
         </aside>
 
