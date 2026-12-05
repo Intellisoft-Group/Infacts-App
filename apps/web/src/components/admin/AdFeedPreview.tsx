@@ -82,7 +82,7 @@ export default function AdFeedPreview(p: AdFeedPreviewProps) {
   const leadFields = useMemo(() => resolveLeadFields(p.leadFields), [p.leadFields]);
   const consent =
     (p.consentText || "").trim() ||
-    "By submitting, you agree to be contacted about this enquiry.";
+    `Share my details with ${sponsor} for this offer only`;
 
   const tileRows =
     tiles.length > 0

@@ -6,7 +6,7 @@ import type { Fld } from "./ResourceManager";
 import { PageHeader } from "./ui";
 import AdFeedPreview from "./AdFeedPreview";
 import LeadFieldsEditor, { defaultLeadFields } from "./LeadFieldsEditor";
-import type { LeadFieldDef } from "@/lib/ad-creative";
+import { creativeLiveBlockReason, type LeadFieldDef } from "@/lib/ad-creative";
 
 export const FORMAT_LABEL: Record<string, string> = {
   SPONSORED_CARD: "Sponsored card",
@@ -233,8 +233,14 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Upload failed");
-      set("imageUrl", data.item.url);
-      notify("Creative uploaded");
+      const url = String(data.item.url || "");
+      if (file.type.startsWith("video/") || /\.(mp4|webm|mov)(\?|$)/i.test(url)) {
+        set("videoUrl", url);
+        notify("Video uploaded");
+      } else {
+        set("imageUrl", url);
+        notify("Creative uploaded");
+      }
     } catch (e) {
       notify((e as Error).message, true);
     } finally {
@@ -246,12 +252,17 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
     if (!f.advertiserId) return notify("Choose an advertiser", true);
     if (!f.name.trim()) return notify("Give the campaign a name", true);
     if (tooLong) return notify("Headline is over 80 characters", true);
-    if (f.format === "LEAD_FORM" && leadFields.length < 1) {
-      return notify("Add at least one lead field to collect", true);
+    const creative = buildCreative();
+    if (status === "IN_REVIEW") {
+      const block = creativeLiveBlockReason(f.format, creative, {
+        headline: f.headline,
+        imageUrl: f.imageUrl,
+        ctaUrl: f.ctaUrl,
+      });
+      if (block) return notify(block, true);
     }
     setBusy(status === "DRAFT" ? "draft" : "review");
     try {
-      const creative = buildCreative();
       await call("POST", adminApi("r/campaigns"), {
         advertiserId: f.advertiserId,
         name: f.name.trim(),

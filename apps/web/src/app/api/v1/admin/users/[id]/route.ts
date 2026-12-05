@@ -25,8 +25,10 @@ export const GET = wrap<IdCtx>(async (req, { params }) => {
       language: true,
       lastLoginAt: true,
       lastLoginPhone: true,
+      lastSeenAt: true,
       createdAt: true,
       location: { select: { id: true, name: true } },
+      fcmTokens: { select: { platform: true, activeOnFeedAt: true, createdAt: true } },
       phoneChangeLogs: {
         orderBy: { createdAt: "desc" },
         take: 50,
@@ -35,10 +37,13 @@ export const GET = wrap<IdCtx>(async (req, { params }) => {
     },
   });
   if (!user) throw new ApiError("User not found", 404);
+  const { fcmTokens, phoneChangeLogs, ...rest } = user;
   return json({
     item: {
-      ...user,
-      phoneHistory: user.phoneChangeLogs,
+      ...rest,
+      appInstalled: fcmTokens.length > 0,
+      platforms: [...new Set(fcmTokens.map((t) => t.platform).filter(Boolean))],
+      phoneHistory: phoneChangeLogs,
     },
   });
 });

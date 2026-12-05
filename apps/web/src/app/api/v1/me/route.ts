@@ -74,11 +74,19 @@ export const PATCH = wrap(async (req) => {
     data.profileCompletedAt = new Date();
   }
 
+  // Any FCM / presence contact from the installed app → durable lastSeenAt.
+  const hasFcm = typeof b.fcmToken === "string" && !!b.fcmToken;
+  const hasPresence =
+    typeof b.onFeed === "boolean" || typeof b.activeOnFeed === "boolean";
+  if (hasFcm || hasPresence) {
+    data.lastSeenAt = new Date();
+  }
+
   // Profile fields first — FCM upsert must not block language/location saves.
   await prisma.user.update({ where: { id: u.id }, data });
 
   let fcmError: string | null = null;
-  if (typeof b.fcmToken === "string" && b.fcmToken) {
+  if (hasFcm) {
     const onFeed =
       typeof b.onFeed === "boolean"
         ? b.onFeed
@@ -89,14 +97,14 @@ export const PATCH = wrap(async (req) => {
       onFeed === true ? new Date() : onFeed === false ? null : undefined;
     try {
       await prisma.fcmToken.upsert({
-        where: { token: b.fcmToken },
+        where: { token: b.fcmToken as string },
         update: {
           userId: u.id,
           platform: str(b.platform, 20) ?? "android",
           ...(feedStamp !== undefined ? { activeOnFeedAt: feedStamp } : {}),
         },
         create: {
-          token: b.fcmToken,
+          token: b.fcmToken as string,
           userId: u.id,
           platform: str(b.platform, 20) ?? "android",
           activeOnFeedAt: feedStamp === undefined ? null : feedStamp,

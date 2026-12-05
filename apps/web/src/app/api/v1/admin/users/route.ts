@@ -3,8 +3,50 @@ import { prisma } from "@/lib/prisma";
 import { json } from "@/lib/api";
 import { int, str, wrap } from "@/lib/http";
 import { requireStaff } from "@/lib/admin-guard";
+import {
+  activeCutoff,
+  deriveActivityStatus,
+  onlineCutoff,
+  type ActivityStatus,
+} from "@/lib/reader-activity";
 
 export const dynamic = "force-dynamic";
+
+const ACTIVITY_FILTERS = new Set<ActivityStatus>([
+  "online",
+  "active",
+  "inactive",
+  "not_installed",
+]);
+
+function activityWhere(activity: ActivityStatus, now = new Date()): Prisma.UserWhereInput {
+  const onlineSince = onlineCutoff(now);
+  const activeSince = activeCutoff(now);
+  switch (activity) {
+    case "not_installed":
+      return { fcmTokens: { none: {} } };
+    case "online":
+      return { fcmTokens: { some: { activeOnFeedAt: { gte: onlineSince } } } };
+    case "active":
+      return {
+        AND: [
+          { fcmTokens: { some: {} } },
+          { fcmTokens: { none: { activeOnFeedAt: { gte: onlineSince } } } },
+          { lastSeenAt: { gte: activeSince } },
+        ],
+      };
+    case "inactive":
+      return {
+        AND: [
+          { fcmTokens: { some: {} } },
+          { fcmTokens: { none: { activeOnFeedAt: { gte: onlineSince } } } },
+          { OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: activeSince } }] },
+        ],
+      };
+    default:
+      return {};
+  }
+}
 
 export const GET = wrap(async (req) => {
   await requireStaff(req, "users", "view");
@@ -24,7 +66,20 @@ export const GET = wrap(async (req) => {
       { email: { contains: q, mode: "insensitive" } },
     ];
   }
-  const [items, total] = await Promise.all([
+  const activityRaw = str(sp.get("activity") ?? undefined, 20);
+  const activity =
+    activityRaw && ACTIVITY_FILTERS.has(activityRaw as ActivityStatus)
+      ? (activityRaw as ActivityStatus)
+      : null;
+  if (activity) {
+    where.AND = [...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []), activityWhere(activity)];
+  }
+
+  const now = new Date();
+  const onlineSince = onlineCutoff(now);
+  const activeSince = activeCutoff(now);
+
+  const [rows, total] = await Promise.all([
     prisma.user.findMany({
       where,
       orderBy: { createdAt: "desc" },
@@ -42,12 +97,76 @@ export const GET = wrap(async (req) => {
         guest: true,
         lastLoginAt: true,
         lastLoginPhone: true,
+        lastSeenAt: true,
         createdAt: true,
         location: { select: { name: true } },
-        _count: { select: { likes: true, saves: true, history: true } },
+        fcmTokens: {
+          select: { platform: true, activeOnFeedAt: true },
+        },
+        _count: { select: { likes: true, saves: true, history: true, fcmTokens: true } },
       },
     }),
     prisma.user.count({ where }),
   ]);
-  return json({ items, total, page, limit });
+
+  const items = rows.map((u) => {
+    const tokenCount = u._count.fcmTokens;
+    const onlineNow = u.fcmTokens.some(
+      (t) => t.activeOnFeedAt && t.activeOnFeedAt >= onlineSince,
+    );
+    const platforms = [
+      ...new Set(
+        u.fcmTokens
+          .map((t) => (t.platform || "").trim().toLowerCase())
+          .filter(Boolean),
+      ),
+    ];
+    const activityStatus = deriveActivityStatus({
+      tokenCount,
+      lastSeenAt: u.lastSeenAt,
+      onlineNow,
+      now,
+    });
+    const { fcmTokens: _tokens, ...rest } = u;
+    return {
+      ...rest,
+      appInstalled: tokenCount > 0,
+      platforms,
+      onlineNow,
+      activityStatus,
+    };
+  });
+
+  // KPI summary for App users (readers) — same filters except activity.
+  let summary: {
+    installed: number;
+    online: number;
+    active7d: number;
+    notInstalled: number;
+  } | null = null;
+  if (sp.get("summary") === "1") {
+    const base: Prisma.UserWhereInput = { kind: "READER" };
+    const [installed, online, active7d, readers] = await Promise.all([
+      prisma.user.count({ where: { ...base, fcmTokens: { some: {} } } }),
+      prisma.user.count({
+        where: { ...base, fcmTokens: { some: { activeOnFeedAt: { gte: onlineSince } } } },
+      }),
+      prisma.user.count({
+        where: {
+          ...base,
+          fcmTokens: { some: {} },
+          lastSeenAt: { gte: activeSince },
+        },
+      }),
+      prisma.user.count({ where: base }),
+    ]);
+    summary = {
+      installed,
+      online,
+      active7d,
+      notInstalled: Math.max(0, readers - installed),
+    };
+  }
+
+  return json({ items, total, page, limit, ...(summary ? { summary } : {}) });
 });

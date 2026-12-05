@@ -4,6 +4,33 @@ import { useCallback, useEffect, useState } from "react";
 import { call, usePrompt, useToast } from "./client";
 import { Badge, EmptyState, Icon, fmtDate, fmtNum } from "./ui";
 
+function fmtRelative(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return "—";
+  const sec = Math.round((Date.now() - t) / 1000);
+  if (sec < 45) return "just now";
+  if (sec < 3600) return `${Math.max(1, Math.round(sec / 60))}m ago`;
+  if (sec < 86400) return `${Math.max(1, Math.round(sec / 3600))}h ago`;
+  if (sec < 86400 * 14) return `${Math.max(1, Math.round(sec / 86400))}d ago`;
+  return fmtDate(iso, false);
+}
+
+function statusTone(status: string): string {
+  if (status === "online") return "success";
+  if (status === "active") return "brand";
+  if (status === "inactive") return "warning";
+  return "";
+}
+
+function statusLabel(status: string): string {
+  if (status === "online") return "Online";
+  if (status === "active") return "Active";
+  if (status === "inactive") return "Inactive";
+  if (status === "not_installed") return "Not installed";
+  return status || "—";
+}
+
 export default function UsersTable({
   canEdit,
   readersOnly = false,
@@ -18,6 +45,7 @@ export default function UsersTable({
   const [q, setQ] = useState("");
   const [kind, setKind] = useState(readersOnly ? "READER" : "");
   const [guest, setGuest] = useState("0");
+  const [activity, setActivity] = useState("");
   const { notify, toastNode } = useToast();
   const { confirm: askConfirm, alert: askAlert, promptNode } = usePrompt();
   const limit = 30;
@@ -27,6 +55,7 @@ export default function UsersTable({
     if (q) qs.set("q", q);
     const kindFilter = readersOnly ? "READER" : kind;
     if (kindFilter) qs.set("kind", kindFilter);
+    if (activity) qs.set("activity", activity);
     try {
       const r = await call<{ items: any[]; total: number }>("GET", `/api/v1/admin/users?${qs}`);
       setItems(r.items);
@@ -34,7 +63,7 @@ export default function UsersTable({
     } catch (e) {
       notify((e as Error).message, true);
     }
-  }, [page, q, kind, guest, notify, readersOnly]);
+  }, [page, q, kind, guest, activity, notify, readersOnly]);
 
   useEffect(() => {
     const t = setTimeout(load, q ? 250 : 0);
@@ -103,7 +132,7 @@ export default function UsersTable({
         )}
         <select
           className="select"
-          aria-label="Status"
+          aria-label="Account"
           value={guest}
           onChange={(e) => {
             setPage(1);
@@ -114,6 +143,23 @@ export default function UsersTable({
           <option value="1">Guests</option>
           <option value="">All</option>
         </select>
+        {readersOnly && (
+          <select
+            className="select"
+            aria-label="App activity"
+            value={activity}
+            onChange={(e) => {
+              setPage(1);
+              setActivity(e.target.value);
+            }}
+          >
+            <option value="">All app status</option>
+            <option value="online">Online now</option>
+            <option value="active">Active (7d)</option>
+            <option value="inactive">Inactive</option>
+            <option value="not_installed">Not installed</option>
+          </select>
+        )}
         <div className="spacer" />
         <span className="muted small">{fmtNum(total)} {readersOnly ? "readers" : "users"}</span>
       </div>
@@ -123,8 +169,16 @@ export default function UsersTable({
             <tr>
               <th>User</th>
               <th>Gender</th>
-              <th>Kind</th>
+              {!readersOnly && <th>Kind</th>}
               <th>Phone</th>
+              {readersOnly && (
+                <>
+                  <th>App</th>
+                  <th>Status</th>
+                  <th>Last active</th>
+                  <th>Platform</th>
+                </>
+              )}
               <th>Last login</th>
               <th>Language</th>
               <th>Area</th>
@@ -153,15 +207,39 @@ export default function UsersTable({
                           ? "Prefer not to say"
                           : "—"}
                 </td>
-                <td>
-                  <Badge tone={u.kind === "STAFF" ? "info" : u.kind === "CONTRIBUTOR" ? "brand" : ""}>{u.kind}</Badge>
-                </td>
+                {!readersOnly && (
+                  <td>
+                    <Badge tone={u.kind === "STAFF" ? "info" : u.kind === "CONTRIBUTOR" ? "brand" : ""}>{u.kind}</Badge>
+                  </td>
+                )}
                 <td>
                   <div className="cell-title muted">{u.phone ? String(u.phone) : u.email ?? "—"}</div>
                   {u.lastLoginPhone && u.lastLoginPhone !== u.phone && (
                     <div className="cell-sub">Login {String(u.lastLoginPhone)}</div>
                   )}
                 </td>
+                {readersOnly && (
+                  <>
+                    <td>
+                      <Badge tone={u.appInstalled ? "success" : "warning"}>
+                        {u.appInstalled ? "Installed" : "Not installed"}
+                      </Badge>
+                    </td>
+                    <td>
+                      <Badge tone={statusTone(u.activityStatus)}>
+                        {statusLabel(u.activityStatus)}
+                      </Badge>
+                    </td>
+                    <td className="small muted" title={u.lastSeenAt ? fmtDate(u.lastSeenAt, true) : undefined}>
+                      {fmtRelative(u.lastSeenAt)}
+                    </td>
+                    <td className="small muted">
+                      {(u.platforms as string[] | undefined)?.length
+                        ? (u.platforms as string[]).join(", ")
+                        : "—"}
+                    </td>
+                  </>
+                )}
                 <td className="small muted">{u.lastLoginAt ? fmtDate(u.lastLoginAt, false) : "—"}</td>
                 <td>{String(u.language ?? "").toUpperCase()}</td>
                 <td>{u.location?.name ?? "—"}</td>

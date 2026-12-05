@@ -146,6 +146,10 @@ export default function CampaignManager({
                 tone: "primary",
                 body: { status: "SCHEDULED" },
                 when: { key: "status", in: ["IN_REVIEW"] },
+                guard: (r) => {
+                  const reason = liveBlock(r);
+                  return reason ? `Cannot approve: ${reason}` : null;
+                },
               },
             ]
           : [
@@ -154,6 +158,10 @@ export default function CampaignManager({
                 tone: "primary",
                 body: { status: "SCHEDULED" },
                 when: { key: "status", in: ["IN_REVIEW"] },
+                guard: (r) => {
+                  const reason = liveBlock(r);
+                  return reason ? `Cannot approve: ${reason}` : null;
+                },
               },
               {
                 label: "Go live",

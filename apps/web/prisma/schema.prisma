@@ -150,6 +150,8 @@ model User {
   contributorId  String?   @unique
   lastLoginAt    DateTime?
   lastLoginPhone String?
+  /// Last time the reader app contacted the API (FCM register / presence). Not cleared on background.
+  lastSeenAt     DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 

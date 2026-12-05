@@ -110,8 +110,14 @@ export default function CampaignEditForm({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Upload failed");
-      set("imageUrl", data.item.url);
-      notify("Creative uploaded");
+      const url = String(data.item.url || "");
+      if (file.type.startsWith("video/") || /\.(mp4|webm|mov)(\?|$)/i.test(url)) {
+        set("videoUrl", url);
+        notify("Video uploaded");
+      } else {
+        set("imageUrl", url);
+        notify("Creative uploaded");
+      }
     } catch (e) {
       notify((e as Error).message, true);
     } finally {
