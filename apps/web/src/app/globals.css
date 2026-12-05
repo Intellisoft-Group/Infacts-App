@@ -2045,23 +2045,28 @@ table.tbl {
   transform-origin: top left;
 }
 
-/* News preview: Infacts bar + inset card (matches feed_screen padding) */
+/* News preview: Infacts bar overlay + inset card (feed_screen LTRB 12,54,12,10) */
 .feed-preview-root {
+  position: relative;
   width: 390px;
   height: 700px;
-  display: flex;
-  flex-direction: column;
   background: #101116;
   color: #fff;
 }
 .feed-preview-topbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 4;
   height: 48px;
-  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 12px 0 14px;
   box-sizing: border-box;
+  pointer-events: none;
+  background: linear-gradient(to bottom, rgba(16, 17, 22, 0.92) 40%, transparent);
 }
 .feed-preview-topbar .brand-lockup {
   gap: 8px;
@@ -2077,15 +2082,14 @@ table.tbl {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
   color: rgba(255, 255, 255, 0.92);
   opacity: 0.9;
 }
 .feed-preview-inset {
-  flex: 1 1 0;
-  min-height: 0;
-  padding: 6px 12px 10px;
   box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 54px 12px 10px;
   display: flex;
   flex-direction: column;
 }
@@ -2094,6 +2098,57 @@ table.tbl {
   height: 100%;
   border-radius: 0 0 16px 16px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* Push lock-screen inside the same phone bezel */
+.push-preview-root {
+  width: 390px;
+  height: 700px;
+  box-sizing: border-box;
+  padding: 48px 20px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 28px;
+  background: linear-gradient(160deg, #2b3040, #14161c);
+  color: #fff;
+}
+.push-preview-clock {
+  color: #fff;
+  text-align: center;
+  font-size: 42px;
+  font-weight: 300;
+  font-family: var(--font-space), sans-serif;
+  letter-spacing: 0.02em;
+}
+.push-preview-banner {
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  color: var(--ink, #14161c);
+}
+.push-preview-banner-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.push-preview-banner-app {
+  font-size: 11.5px;
+  color: var(--grey-600, #5b6070);
+  font-weight: 600;
+}
+.push-preview-banner-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink, #14161c);
+}
+.push-preview-banner-body {
+  font-size: 13px;
+  color: var(--slate, #3b3f4a);
 }
 
 /* Reader-faithful in-feed full-bleed ad preview (same phone shell as news) */
@@ -2583,7 +2638,6 @@ table.tbl {
   border-bottom: 1px solid var(--line, #e8e8ea);
 }
 .campaign-edit-preview .phone {
-  transform: none;
   margin: 0;
 }
 

@@ -37,10 +37,10 @@ export type PunchySummaryResult =
 const SARVAM_CHAT_URL = "https://api.sarvam.ai/v1/chat/completions";
 
 /** Default article excerpt chars sent to Sarvam (env SARVAM_SOURCE_CHAR_CAP overrides). */
-export const SARVAM_SOURCE_CHAR_DEFAULT = 1000;
+export const SARVAM_SOURCE_CHAR_DEFAULT = 1400;
 
 /**
- * Article excerpt sent to Sarvam (default 1000 — better te/hi signal, modest input ₹↑).
+ * Article excerpt sent to Sarvam (default 1400 — fuller te/hi/en signal for 3+7 line cards).
  * Lead + place/outcome sentences are packed first — who/what/where at lower input cost.
  */
 export function sourceCharCap() {
@@ -52,10 +52,10 @@ const TITLE_CHAR_CAP = 140;
 /** Location names steered into Sarvam (organize still re-extracts server-side). */
 const CANDIDATE_PLACE_CAP = 4;
 /**
- * Card JSON is ~headline+body+places (~300–400 chars). Output is ₹25/1M — keep tight.
+ * Card JSON ~headline+body+places for ~3 head + ~7 body lines. Output ₹25/1M — keep tight.
  * Reasoning stays off so this budget is visible content only.
  */
-const MAX_OUT_TOKENS = 220;
+const MAX_OUT_TOKENS = 280;
 /** Abort hung Sarvam calls so ingest does not sit on a paid wait. */
 const SARVAM_FETCH_MS = 12_000;
 
@@ -71,19 +71,21 @@ const INDIC_FACT_CUE = /[०-९౦-౯₹]|\b\d{1,4}\b/;
 
 /**
  * Static system prompt — keep unchanging so Sarvam can cache the prefix (₹0.25/1M).
- * Grapheme floors (not Latin word counts) + anti-hallucination. Body seal is local (free).
+ * Card UI: ~3 headline lines + ~7 body lines via graphemes (not English word counts).
  */
 const SYSTEM_PROMPT =
   `Infacts card. ONLY JSON ` +
   `{"headline":"...","body":"...","places":["..."],"primaryPlace":"...","national":false,"fabricated":false}. ` +
   `Lang = user Lang only; pure native script; polished news prose (not translationese/source order); proper word spaces. ` +
-  `Finite verbs; active outcomes; body ≤2 sentences; keep Article names/numbers/quotes exactly; never invent facts, places, numbers, or outcomes absent from Article. ` +
+  `Measure length in visible graphemes (not English words)—short and long scripts both. ` +
+  `Finite verbs; active outcomes; keep Article names/numbers/quotes exactly; never invent facts, places, numbers, or outcomes absent from Article. ` +
   `If Article lacks a clear outcome, one factual who/what/where sentence only — do not fabricate an ending. ` +
   `en: news punctuation. te/hi: native word order/particles — no English SVO, no MP News:/(PM Modi) tags. ` +
   `Fix mid-word breaks only; never delete real word spaces; never "...". ` +
-  `headline: ~40-85 graphemes; who/what(+where); no Topic/SEO/outlet; no forced end punct. ` +
-  `body: ≥70 graphemes; (1) who/what/where/when (2) outcome from Article; never echo headline; end . or Hindi । ; trim at sentence if over. ` +
-  `headline+body ${CARD_TARGET_GRAPHEMES_MIN}-${MAX_CARD_GRAPHEMES} graphemes (aim ~${CARD_TARGET_GRAPHEMES_AIM}). ` +
+  `headline: ≤~3 lines (~40-85 graphemes); who/what(+where); no Topic/SEO/outlet; no forced end punct. ` +
+  `body: ≤~7 lines; when Article supports it write exactly 2 short complete sentences—(1) who/what/where/when (2) outcome; never echo headline; each ends . or Hindi । . ` +
+  `Prefer two short complete sentences that both fit over one long sentence that would be cut. ` +
+  `Fill the card when Article has facts: headline+body ${CARD_TARGET_GRAPHEMES_MIN}-${MAX_CARD_GRAPHEMES} graphemes (aim ~${CARD_TARGET_GRAPHEMES_AIM}); do not under-write stubs. ` +
   `places 0-3 most-specific from Places/Article only; primaryPlace locality>mandal>district>state; else national=true. ` +
   `fabricated=true only for fake/AI/rumor/astrology junk.`;
 
@@ -538,10 +540,10 @@ async function summarizeWithSarvam(input: {
 }
 
 /**
- * Free path: short native RSS that already fits a complete card — skip Sarvam ₹.
- * Conservative gates so we don't publish thin or wrong-script cards.
+ * Free path: skip Sarvam only when native copy already fills ~3+7 line card band.
+ * Under-filled RSS must go through Sarvam so the card is not thin.
  */
-function tryLocalCardFit(input: {
+export function tryLocalCardFit(input: {
   language: string;
   title: string;
   body: string;
@@ -564,8 +566,8 @@ function tryLocalCardFit(input: {
   if (graphemeLength(headline) < 28) return null;
   if (graphemeLength(cardBody) < 70) return null;
   const combined = combinedGraphemeLength(headline, cardBody);
-  // Enough meaning for a card, within hard cap.
-  if (combined < 180 || combined > MAX_CARD_GRAPHEMES) return null;
+  // Near a filled 3-line head + 7-line body card — else prefer Sarvam.
+  if (combined < CARD_TARGET_GRAPHEMES_MIN || combined > MAX_CARD_GRAPHEMES) return null;
 
   return {
     headline,

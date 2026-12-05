@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { adminApi, call, usePrompt, useToast } from "./client";
 import { fmtNum } from "./ui";
 import { LogoMark } from "../Logo";
+import DeskPhonePreview from "./DeskPhonePreview";
 
 export type PushStory = { id: string; headline: string };
 export type PushSent = { id: string; title: string; when: string };
@@ -324,45 +325,17 @@ export default function PushComposer({
         <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: "0.05em", color: "var(--grey-600)" }}>
           PREVIEW · LOCK SCREEN
         </span>
-        <div
-          style={{
-            background: "linear-gradient(160deg,#2B3040,#14161C)",
-            borderRadius: 20,
-            padding: "18px 16px 20px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 14,
-          }}
-        >
-          <span
-            style={{
-              color: "#fff",
-              textAlign: "center",
-              fontSize: 34,
-              fontWeight: 300,
-              fontFamily: "var(--font-space), sans-serif",
-            }}
-          >
-            9:41
-          </span>
-          <div
-            style={{
-              background: "rgba(255,255,255,0.92)",
-              borderRadius: 16,
-              padding: 12,
-              display: "flex",
-              gap: 10,
-              alignItems: "flex-start",
-            }}
-          >
+        <DeskPhonePreview mode="push">
+          <span className="push-preview-clock">9:41</span>
+          <div className="push-preview-banner">
             <LogoMark size={36} />
-            <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
-              <span style={{ fontSize: 11.5, color: "var(--grey-600)", fontWeight: 600 }}>INFACTS · now</span>
-              <span style={{ fontSize: 14, fontWeight: 700 }}>{title || "Notification title"}</span>
-              <span style={{ fontSize: 13, color: "var(--slate)" }}>{msg || "Your message appears here."}</span>
+            <span className="push-preview-banner-meta">
+              <span className="push-preview-banner-app">INFACTS · now</span>
+              <span className="push-preview-banner-title">{title || "Notification title"}</span>
+              <span className="push-preview-banner-body">{msg || "Your message appears here."}</span>
             </span>
           </div>
-        </div>
+        </DeskPhonePreview>
         <section className="card acct-card" style={{ gap: 8 }}>
           <span className="label" style={{ marginBottom: 0 }}>
             Sent today

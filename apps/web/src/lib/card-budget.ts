@@ -4,15 +4,19 @@ import { isFalseSentenceDot, stripMixedScriptClutter } from "./ingest/summary";
 /** Soft whitespace-word ceiling (spaces not counted). Graphemes are the hard rule. */
 export const MAX_CARD_WORDS = 70;
 /**
- * Combined headline + space + body — sized for 7 body lines with complete
- * who/what/outcome meaning (Indic-safe on Flutter ~326px; not as tight as 300).
+ * Combined headline + space + body — Flutter card layout budget:
+ * ~3 headline lines + ~7 body lines (Indic-safe on ~326px). Short/long words vary;
+ * graphemes track visible width, not English word counts.
  */
 export const MAX_CARD_GRAPHEMES = 340;
-/** Soft aim band for prompts (fill toward this; never pad after truncate). */
+/** Soft aim band for prompts (fill toward a full 3+7 card; never pad after truncate). */
 export const CARD_TARGET_GRAPHEMES_MIN = 300;
 export const CARD_TARGET_GRAPHEMES_AIM = 320;
-/** Soft headline max (~2–3 Indic lines at 18/24 on Flutter width). */
+/** Soft headline max (~3 lines at 18/24 on Flutter width). */
 export const MAX_HEAD_GRAPHEMES = 85;
+/** UI line model mirrored from reader FeedCard (documentation + prompt parity). */
+export const CARD_MAX_HEADLINE_LINES = 3;
+export const CARD_MAX_BODY_LINES = 7;
 
 /** Trailing joiners/punct stripped before resealing (all languages). */
 const TRAIL_PUNCT = /[,:;.\-–—|।॥۔。！？!?…]+$/u;
@@ -376,8 +380,22 @@ function scoreBodySentence(s: string): number {
   return n;
 }
 
+/** Keep text through the first strong sentence stop only. */
+function firstCompleteSentenceBody(body: string): string {
+  const b = body.replace(/\s+/g, " ").trim();
+  if (!b) return "";
+  const ends = sentenceEndIndices(b);
+  if (!ends.length) {
+    const soft = b.search(/;/u);
+    if (soft >= 0) return b.slice(0, extendPastClosing(b, soft)).trim();
+    return b;
+  }
+  return b.slice(0, extendPastClosing(b, ends[0]!)).trim();
+}
+
 /**
  * Keep only complete sentences (max 2). Prefer outcome-bearing sentence when dropping.
+ * Never keep an incomplete trailing clause — that becomes a mid-sentence sealed stub.
  */
 export function tidyTruncatedBody(body: string): string {
   const raw = body.trim();
@@ -385,22 +403,19 @@ export function tidyTruncatedBody(body: string): string {
   let core = raw.replace(/…+$/u, "").replace(/\.{3,}$/u, "").trim();
   if (!core) return "";
 
+  // Always drop incomplete tails (no "keep ≥2 word stub" — those seal as chopped endings).
   if (!endsWithSentenceStop(core) && !/;["'”’»)\]\}]*$/u.test(core)) {
     const last = lastSentenceEndIndex(core);
     if (last >= 0) {
-      const end = extendPastClosing(core, last);
-      const rest = core.slice(end).trim();
-      // Drop tiny truncated stubs only. Keep a real trailing clause so
-      // ensureBodyMark can seal it (ellipsis strip often removes the final stop).
-      if (wordsOf(rest).length < 2 || graphemeLength(rest) < 8) {
-        core = core.slice(0, end).trim();
-      }
+      core = core.slice(0, extendPastClosing(core, last)).trim();
+    } else {
+      const soft = core.search(/;/u);
+      if (soft >= 0) core = core.slice(0, extendPastClosing(core, soft)).trim();
     }
   }
 
   const ends = sentenceEndIndices(core);
   if (ends.length === 0) {
-    // Soft ; end — keep through semicolon for tidy; body seal will convert.
     const soft = core.search(/;/u);
     if (soft >= 0) return core.slice(0, extendPastClosing(core, soft)).trim();
     return core;
@@ -408,13 +423,7 @@ export function tidyTruncatedBody(body: string): string {
 
   if (ends.length <= 2) {
     const keepThrough = ends[ends.length - 1]!;
-    const cut = extendPastClosing(core, keepThrough);
-    const rest = core.slice(cut).trim();
-    // Preserve a real trailing clause missing only its final stop (post-ellipsis).
-    if (rest && wordsOf(rest).length >= 2 && graphemeLength(rest) >= 8) {
-      return core.trim();
-    }
-    return core.slice(0, cut).trim();
+    return core.slice(0, extendPastClosing(core, keepThrough)).trim();
   }
 
   // More than 2 sentences — keep best pair (prefer first + highest-scoring later).
@@ -449,20 +458,19 @@ function trimBodyByGraphemes(headline: string, body: string, maxGraphemes: numbe
   const chars = graphemesOf(b);
   if (chars.length <= budget) return b;
   let cut = chars.slice(0, budget).join("").trim();
+  // Prefer last strong stop even if earlier (~35%) so Indic long clauses still cut clean.
+  const minKeep = Math.floor(budget * 0.35);
   const sentAt = lastSentenceEndIndex(cut);
-  if (sentAt >= Math.floor(budget * 0.45)) {
-    cut = cut.slice(0, sentAt + 1).trim();
-  } else {
-    const soft = cut.lastIndexOf(";");
-    if (soft >= Math.floor(budget * 0.45)) {
-      cut = cut.slice(0, soft + 1).trim();
-    } else {
-      const sp = cut.lastIndexOf(" ");
-      if (sp >= Math.floor(budget * 0.55)) cut = cut.slice(0, sp).trim();
-      cut = cut.replace(TRAIL_PUNCT, "").trim();
-    }
+  if (sentAt >= minKeep) {
+    return cut.slice(0, extendPastClosing(cut, sentAt)).trim();
   }
-  return cut;
+  const soft = cut.lastIndexOf(";");
+  if (soft >= minKeep) {
+    return cut.slice(0, extendPastClosing(cut, soft)).trim();
+  }
+  const sp = cut.lastIndexOf(" ");
+  if (sp >= Math.floor(budget * 0.55)) cut = cut.slice(0, sp).trim();
+  return cut.replace(TRAIL_PUNCT, "").trim();
 }
 
 /**
@@ -529,11 +537,19 @@ export function fitCardEdition(
   b = stripHeadlineEchoFromBody(h, b);
   b = ensureBodyMark(b, lang);
 
-  // Body seal may add 1 grapheme — trim body words then reseal if over.
+  // Body seal may add a grapheme — never word-chop mid-sentence; cut on sentence boundaries.
   let guard = 0;
-  while (combinedGraphemeLength(h, b) > maxGraphemes && wordsOf(b).length > 1 && guard < 20) {
-    b = trimWords(b, wordsOf(b).length - 1, true);
+  while (combinedGraphemeLength(h, b) > maxGraphemes && wordsOf(b).length > 1 && guard < 12) {
+    const before = b;
+    b = trimBodyByGraphemes(h, b, maxGraphemes);
+    b = tidyTruncatedBody(b);
+    if (combinedGraphemeLength(h, b) > maxGraphemes) {
+      // Drop second sentence; keep first complete clause only.
+      const one = firstCompleteSentenceBody(b);
+      b = one && one !== b ? one : tidyTruncatedBody(trimBodyByGraphemes(h, b, maxGraphemes));
+    }
     b = ensureBodyMark(b, lang);
+    if (b === before) break;
     guard += 1;
   }
   guard = 0;
@@ -541,6 +557,7 @@ export function fitCardEdition(
     h = polishHeadline(trimWords(h, wordsOf(h).length - 1, true));
     h = firstSentence(h);
     b = trimBodyByGraphemes(h, b, maxGraphemes);
+    b = tidyTruncatedBody(b);
     b = ensureBodyMark(b, lang);
     guard += 1;
   }

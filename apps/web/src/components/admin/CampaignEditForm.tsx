@@ -4,6 +4,7 @@ import { creativeLiveBlockReason, flattenCampaignForEdit, type LeadFieldDef } fr
 import { adminApi, call, csrfHeaders, useToast } from "./client";
 import { FORMAT_LABEL } from "./CampaignForm";
 import AdFeedPreview from "./AdFeedPreview";
+import DeskPhonePreview from "./DeskPhonePreview";
 import LeadFieldsEditor, { parseLeadFieldsState } from "./LeadFieldsEditor";
 
 type TileDraft = { title: string; price: string; imageUrl: string; url: string };
@@ -223,13 +224,9 @@ export default function CampaignEditForm({
 
       <div className="campaign-edit-preview">
         <span className="eyebrow">LIVE FEED PREVIEW · full-bleed in-feed</span>
-        <div className="phone">
-          <div className="phone-screen">
-            <div className="phone-scale">
-              <AdFeedPreview {...preview} />
-            </div>
-          </div>
-        </div>
+        <DeskPhonePreview mode="ad">
+          <AdFeedPreview {...preview} />
+        </DeskPhonePreview>
         <span style={{ fontSize: 12.5, color: "var(--grey-600)", textAlign: "center" }}>
           Same card readers see · {FORMAT_LABEL[f.format] ?? f.format}
         </span>

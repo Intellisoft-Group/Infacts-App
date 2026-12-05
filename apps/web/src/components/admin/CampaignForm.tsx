@@ -5,6 +5,7 @@ import { adminApi, call, csrfHeaders, useToast } from "./client";
 import type { Fld } from "./ResourceManager";
 import { PageHeader } from "./ui";
 import AdFeedPreview from "./AdFeedPreview";
+import DeskPhonePreview from "./DeskPhonePreview";
 import LeadFieldsEditor, { defaultLeadFields } from "./LeadFieldsEditor";
 import { creativeLiveBlockReason, type LeadFieldDef } from "@/lib/ad-creative";
 
@@ -350,13 +351,9 @@ export default function CampaignForm({ every = 4 }: { every?: number }) {
           <span className="eyebrow" style={{ alignSelf: "stretch" }}>
             LIVE FEED PREVIEW
           </span>
-          <div className="phone">
-            <div className="phone-screen">
-              <div className="phone-scale">
-                <AdFeedPreview {...preview} />
-              </div>
-            </div>
-          </div>
+          <DeskPhonePreview mode="ad">
+            <AdFeedPreview {...preview} />
+          </DeskPhonePreview>
           <span style={{ fontSize: 12.5, color: "var(--grey-600)", textAlign: "center", maxWidth: 300 }}>
             Full-bleed in-feed card · {FORMAT_LABEL[f.format] ?? "Ad"} · after every {every}th news card
           </span>
