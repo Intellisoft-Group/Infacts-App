@@ -33,7 +33,8 @@ const FEEDS: Array<{ name: string; path: string; categorySlug: string; active?: 
   { name: "Main", path: "oneindia-telugu-fb.xml", categorySlug: "politics" },
   { name: "News", path: "telugu-news-fb.xml", categorySlug: "politics" },
   { name: "NRI", path: "telugu-nri-fb.xml", categorySlug: "business" },
-  { name: "Jyotishyam", path: "telugu-jyotishyam-fb.xml", categorySlug: "astrology", active: false },
+  // Jyotishyam deliberately omitted — Main/News RSS can still emit /jyotishyam/ URLs;
+  // pipeline skips those via looksBlockedSourceUrl. Do not re-add this feed.
   { name: "Health", path: "telugu-health-fb.xml", categorySlug: "health" },
   { name: "Sports", path: "telugu-sports-fb.xml", categorySlug: "sports" },
   { name: "Entertainment", path: "telugu-entertainment-fb.xml", categorySlug: "entertainment" },

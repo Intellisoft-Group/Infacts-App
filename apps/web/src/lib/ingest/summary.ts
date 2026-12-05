@@ -239,13 +239,27 @@ export function looksExclusiveItem(title: string, url?: string | null) {
 
 /** Cheap signals of AI-slop / fabricated / non-news filler (title/body/url). */
 const FABRICATED_RE =
-  /\b(ai[\s-]?generated|chatgpt|gemini\s+wrote|made[\s-]?up|fake\s+news|entirely\s+fictional|astrology\s+prediction|daily\s+horoscope|horoscope\s+today|vastu\s+tips|generated\s+by\s+ai|this\s+is\s+not\s+real\s+news)\b|ఏఐ\s*రూపొందించిన|నకిలీ\s*వార్త|జాతకం|రాశిఫలం|नकली\s*खबर|राशिफल|ज्योतिष\s*भविष्य/i;
+  /\b(ai[\s-]?generated|chatgpt|gemini\s+wrote|made[\s-]?up|fake\s+news|entirely\s+fictional|astrology\s+prediction|daily\s+horoscope|horoscope\s+today|vastu\s+tips|generated\s+by\s+ai|this\s+is\s+not\s+real\s+news|moral[\s-]?stories?|jyotishyam|astrology|horoscope|rasiphal|raashi|jathakam)\b|ఏఐ\s*రూపొందించిన|నకిలీ\s*వార్త|జాతకం|రాశిఫలం|జ్యోతిష్యం|नकली\s*खबर|राशिफल|ज्योतिष/i;
+
+/**
+ * OneIndia (and similar) section paths that must never enter the news queue —
+ * Main/News RSS often includes these even when the dedicated feed is off.
+ */
+const BLOCKED_SOURCE_PATH_RE =
+  /\/(jyotishyam|astrology|horoscope|rasifal|rashifal|vastu|moral-stories|dharma|spiritual)(\/|$)/i;
+
+export function looksBlockedSourceUrl(url?: string | null) {
+  const u = (url || "").trim();
+  if (!u) return false;
+  return BLOCKED_SOURCE_PATH_RE.test(u);
+}
 
 export function looksFabricatedItem(
   title: string,
   body?: string | null,
   url?: string | null,
 ) {
+  if (looksBlockedSourceUrl(url)) return true;
   const blob = `${title}\n${body ?? ""}\n${url ?? ""}`;
   return FABRICATED_RE.test(blob);
 }

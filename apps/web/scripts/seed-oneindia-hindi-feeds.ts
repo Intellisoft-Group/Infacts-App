@@ -50,7 +50,7 @@ const FEEDS: Array<{
   { name: "Uttar Pradesh", path: "hindi-uttar-pradesh-fb.xml", categorySlug: "local", reach: Reach.STATE },
   { name: "Rajasthan", path: "hindi-rajasthan-fb.xml", categorySlug: "local", reach: Reach.STATE },
   { name: "India", path: "hindi-india-fb.xml", categorySlug: "politics" },
-  { name: "Astrology", path: "hindi-astrology-fb.xml", categorySlug: "astrology", active: false },
+  // Astrology omitted — URL path block in looksBlockedSourceUrl; do not re-add.
   { name: "Lifestyle", path: "hindi-lifestyle-fb.xml", categorySlug: "lifestyle", active: false },
   { name: "Haryana", path: "hindi-haryana-fb.xml", categorySlug: "local", reach: Reach.STATE },
   { name: "City", path: "hindi-city-fb.xml", categorySlug: "local", reach: Reach.STATE },
