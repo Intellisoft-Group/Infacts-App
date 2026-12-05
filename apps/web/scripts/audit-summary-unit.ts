@@ -15,10 +15,12 @@ import {
   CARD_MAX_HEADLINE_LINES,
   CARD_TARGET_GRAPHEMES_MIN,
   combinedGraphemeLength,
+  ensureBodyMark,
   fitCardEdition,
   graphemeLength,
   MAX_CARD_GRAPHEMES,
   MAX_HEAD_GRAPHEMES,
+  stripDanglingHeadlineTail,
   tidyTruncatedBody,
 } from "../src/lib/card-budget";
 
@@ -152,6 +154,55 @@ const thinLocal = tryLocalCardFit({
   body: "Officials met today in the city hall about routine matters and left after an hour of talks.",
 });
 ok("local_fit rejects under-filled card", thinLocal === null);
+
+ok(
+  "tidy drops no-stop stub",
+  tidyTruncatedBody(
+    "Police questioned neighbors who reported unusual activity late into the",
+  ) === "",
+);
+ok(
+  "ensureBodyMark refuses unpunctuated stub",
+  ensureBodyMark("Police questioned neighbors late into the", "en") === "",
+);
+
+const noStopFit = fitCardEdition(
+  "City officials open inquiry after complaints",
+  "Police questioned neighbors who reported unusual activity late into the night near the old market without filing charges yet and kept asking about visitors",
+  { language: "en", maxGraphemes: 200 },
+);
+ok(
+  "no-stop body never sealed mid-clause",
+  !/into the\.$/i.test(noStopFit.body) && !/\sthe\.$/i.test(noStopFit.body),
+);
+ok(
+  "no-stop fit body empty or clean",
+  !noStopFit.body || endsClean(noStopFit.body, "en"),
+);
+
+const oneSentFit = fitCardEdition(
+  "Police arrest two after raid",
+  "Police arrested two suspects after a late-night raid near the city market and recovered weapons from a rented room.",
+  { language: "en", maxGraphemes: MAX_CARD_GRAPHEMES },
+);
+ok("one sentence ends clean", endsClean(oneSentFit.body, "en"));
+
+ok(
+  "dangling headline the stripped",
+  stripDanglingHeadlineTail(
+    "City officials announce major infrastructure overhaul spanning multiple downtown the",
+  ) === "City officials announce major infrastructure overhaul spanning multiple downtown",
+);
+
+const longHeadFit = fitCardEdition(
+  "City officials announce major infrastructure overhaul spanning multiple downtown districts of the metro region this week",
+  "Officials said work would begin next month after council approval.",
+  { language: "en", maxGraphemes: MAX_CARD_GRAPHEMES },
+);
+ok(
+  "long headline no dangling of/the",
+  !/\b(the|a|an|of|to|in|for)\s*$/i.test(longHeadFit.headline),
+);
 
 if (fails) {
   console.error(`RESULT FAIL ${fails}`);

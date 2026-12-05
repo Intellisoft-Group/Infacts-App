@@ -83,7 +83,8 @@ const SYSTEM_PROMPT =
   `en: news punctuation. te/hi: native word order/particles — no English SVO, no MP News:/(PM Modi) tags. ` +
   `Fix mid-word breaks only; never delete real word spaces; never "...". ` +
   `headline: ≤~3 lines (~40-85 graphemes); who/what(+where); no Topic/SEO/outlet; no forced end punct. ` +
-  `body: ≤~7 lines; when Article supports it write exactly 2 short complete sentences—(1) who/what/where/when (2) outcome; never echo headline; each ends . or Hindi । . ` +
+  `body: ≤~7 lines; when Article supports it write exactly 2 short complete sentences—(1) who/what/where/when (2) outcome; never echo headline. ` +
+  `Every body sentence MUST end with . (en/te) or Hindi । — never leave an unpunctuated long clause. ` +
   `Prefer two short complete sentences that both fit over one long sentence that would be cut. ` +
   `Fill the card when Article has facts: headline+body ${CARD_TARGET_GRAPHEMES_MIN}-${MAX_CARD_GRAPHEMES} graphemes (aim ~${CARD_TARGET_GRAPHEMES_AIM}); do not under-write stubs. ` +
   `places 0-3 most-specific from Places/Article only; primaryPlace locality>mandal>district>state; else national=true. ` +

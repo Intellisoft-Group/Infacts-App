@@ -47,7 +47,8 @@ apps/web/.env
 .cursor/
 agent-tools/
 .tools/
-releases/
+# Local APK drop folder at repo root only (do not ignore apps/web/.../releases API routes)
+/releases/
 .pub-cache/
 # Local APK / signing artifacts (never publish)
 /APP/

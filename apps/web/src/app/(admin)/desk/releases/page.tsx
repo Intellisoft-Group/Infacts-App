@@ -10,14 +10,14 @@ export default async function ReleasesPage() {
     <>
       <PageHeader
         title="App releases"
-        subtitle="Version and force-update notes the apps check on launch."
+        subtitle="Add separate Android and iOS rows. Readers compare build number on launch — Force update blocks the app; otherwise they can tap Later. Store URL opens Play or App Store for that platform."
       />
       <ResourceManager
         resource="releases"
         canEdit={canEdit}
         createLabel="Add release"
         emptyText="No releases yet"
-        emptyHint="Publish Android, iOS or web version notes here."
+        emptyHint="Create one row per platform with its store link (Play for Android, App Store for iOS)."
         limit={100}
         columns={[
           { key: "platform", label: "Platform", type: "chip" },
@@ -43,7 +43,11 @@ export default async function ReleasesPage() {
           { key: "buildNumber", label: "Build number", type: "number", required: true },
           { key: "forceUpdate", label: "Force update", type: "checkbox", default: false },
           { key: "notes", label: "Release notes", type: "textarea" },
-          { key: "storeUrl", label: "Store URL", placeholder: "https://…" },
+          {
+            key: "storeUrl",
+            label: "Store URL",
+            placeholder: "https://play.google.com/store/apps/details?id=com.infacts.reader",
+          },
         ]}
       />
     </>
