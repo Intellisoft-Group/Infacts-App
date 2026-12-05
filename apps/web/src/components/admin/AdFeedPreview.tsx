@@ -26,6 +26,7 @@ export type AdFeedPreviewProps = {
   hours?: string;
   leadFields?: string | LeadFieldDef[];
   consentText?: string;
+  thankYou?: string;
 };
 
 function chipLabel(format: string) {
@@ -65,6 +66,8 @@ function resolveLeadFields(raw: string | LeadFieldDef[] | undefined): LeadFieldD
 
 export default function AdFeedPreview(p: AdFeedPreviewProps) {
   const [leadOpen, setLeadOpen] = useState(false);
+  const [consentOn, setConsentOn] = useState(false);
+  const [leadDone, setLeadDone] = useState(false);
   const headline = p.headline.trim() || "Your headline appears here";
   const body = p.body.trim();
   const cta = p.ctaLabel.trim() || defaultCta();
@@ -83,6 +86,20 @@ export default function AdFeedPreview(p: AdFeedPreviewProps) {
   const consent =
     (p.consentText || "").trim() ||
     `Share my details with ${sponsor} for this offer only`;
+  const thankYou =
+    (p.thankYou || "").trim() || "Thanks — we will call you back.";
+
+  function openLead() {
+    setConsentOn(false);
+    setLeadDone(false);
+    setLeadOpen(true);
+  }
+
+  function closeLead() {
+    setLeadOpen(false);
+    setConsentOn(false);
+    setLeadDone(false);
+  }
 
   const tileRows =
     tiles.length > 0
@@ -107,8 +124,9 @@ export default function AdFeedPreview(p: AdFeedPreviewProps) {
             <div className="ad-preview-play">
               <span className="ad-preview-play-btn" />
             </div>
-            {p.durationSec ? <span className="ad-preview-duration">{p.durationSec}s</span> : null}
-            {hasVideo && !hasMedia ? <span className="ad-preview-video-hint">Video linked</span> : null}
+            <span className="ad-preview-video-hint">
+              {hasVideo ? "Static preview — video plays in the reader" : "Add a video URL"}
+            </span>
           </>
         ) : null}
       </div>
@@ -151,14 +169,11 @@ export default function AdFeedPreview(p: AdFeedPreviewProps) {
 
         <h2>{headline}</h2>
         {showBody ? <p className="ad-preview-copy">{body}</p> : null}
+        {isVideo && p.durationSec ? <span className="ad-preview-duration">{p.durationSec}s</span> : null}
 
         {p.format === "LEAD_FORM" ? (
           <div className="ad-preview-lead-actions">
-            <button
-              type="button"
-              className="ad-preview-cta lead-enquire"
-              onClick={() => setLeadOpen(true)}
-            >
+            <button type="button" className="ad-preview-cta lead-enquire" onClick={openLead}>
               Enquire ›
             </button>
             <span className="ad-preview-cta lead-more">{learnMore} ›</span>
@@ -182,33 +197,47 @@ export default function AdFeedPreview(p: AdFeedPreviewProps) {
             type="button"
             className="ad-preview-lead-sheet-scrim"
             aria-label="Close enquiry"
-            onClick={() => setLeadOpen(false)}
+            onClick={closeLead}
           />
           <div className="ad-preview-lead-sheet-panel">
             <div className="ad-preview-lead-sheet-handle" aria-hidden="true" />
             <div className="ad-preview-lead-sheet-head">
-              <strong>Enquire</strong>
-              <button type="button" onClick={() => setLeadOpen(false)} aria-label="Close">
+              <strong>Enquire with {sponsor}</strong>
+              <button type="button" onClick={closeLead} aria-label="Close">
                 ×
               </button>
             </div>
-            <p className="ad-preview-lead-sheet-sponsor">{sponsor}</p>
-            <div className="ad-preview-lead-sheet-fields">
-              {leadFields.map((f) => (
-                <label key={f.key} className="ad-preview-lead-field">
-                  <span>
-                    {f.label}
-                    {f.required ? " *" : ""}
-                  </span>
-                  <input type="text" disabled placeholder={f.label} readOnly />
+            {leadDone ? (
+              <p className="ad-preview-lead-thanks">{thankYou}</p>
+            ) : (
+              <>
+                <p className="ad-preview-lead-sheet-sponsor">{sponsor}</p>
+                <div className="ad-preview-lead-sheet-fields">
+                  {leadFields.map((f) => (
+                    <label key={f.key} className="ad-preview-lead-field">
+                      <span>
+                        {f.label}
+                        {f.required ? " *" : ""}
+                      </span>
+                      <input type="text" disabled placeholder={f.label} readOnly />
+                    </label>
+                  ))}
+                </div>
+                <label className="ad-preview-lead-consent">
+                  <input type="checkbox" checked={consentOn} onChange={(e) => setConsentOn(e.target.checked)} />
+                  <span>{consent}</span>
                 </label>
-              ))}
-            </div>
-            <p className="ad-preview-lead-consent">{consent}</p>
-            <button type="button" className="ad-preview-lead-submit" disabled>
-              Submit enquiry
-            </button>
-            <p className="ad-preview-lead-hint">Preview only — form submits in the reader app.</p>
+                <button
+                  type="button"
+                  className="ad-preview-lead-submit"
+                  disabled={!consentOn}
+                  onClick={() => setLeadDone(true)}
+                >
+                  Submit enquiry
+                </button>
+                <p className="ad-preview-lead-hint">Preview only — form submits in the reader app.</p>
+              </>
+            )}
           </div>
         </div>
       ) : null}

@@ -111,9 +111,14 @@ export default function CampaignEditForm({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Upload failed");
       const url = String(data.item.url || "");
-      if (file.type.startsWith("video/") || /\.(mp4|webm|mov)(\?|$)/i.test(url)) {
-        set("videoUrl", url);
-        notify("Video uploaded");
+      const isVideo = file.type.startsWith("video/") || /\.(mp4|webm|mov)(\?|$)/i.test(url);
+      if (isVideo) {
+        if (f.format !== "VIDEO") {
+          notify("Switch format to Video before uploading a video file", true);
+        } else {
+          set("videoUrl", url);
+          notify("Video uploaded");
+        }
       } else {
         set("imageUrl", url);
         notify("Creative uploaded");
@@ -127,6 +132,7 @@ export default function CampaignEditForm({
 
   async function save() {
     if (!f.name.trim()) return notify("Campaign name required", true);
+    if (f.headline.length > 80) return notify("Headline is over 80 characters", true);
     if (f.status === "LIVE" && liveBlock) return notify(liveBlock, true);
     setBusy(true);
     try {
@@ -193,6 +199,7 @@ export default function CampaignEditForm({
     hours: f.hours,
     leadFields,
     consentText: f.consentText,
+    thankYou: f.thankYou,
   };
 
   return (
@@ -255,7 +262,7 @@ export default function CampaignEditForm({
           </label>
           <label className="field full">
             <span className="label">Headline</span>
-            <input className="input" value={f.headline} maxLength={120} onChange={(e) => set("headline", e.target.value)} />
+            <input className="input" value={f.headline} maxLength={80} onChange={(e) => set("headline", e.target.value)} />
           </label>
           <label className="field full">
             <span className="label">Body</span>

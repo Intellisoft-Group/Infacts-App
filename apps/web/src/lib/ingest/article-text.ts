@@ -112,8 +112,8 @@ const PLACE_TEXT_CAP = 8000;
 
 /** Default Sarvam source size; override with SARVAM_SOURCE_CHAR_CAP (max 8000). */
 export function summarizeTextCap() {
-  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || 720);
-  if (!Number.isFinite(raw) || raw <= 0) return 720;
+  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || 1000);
+  if (!Number.isFinite(raw) || raw <= 0) return 1000;
   return Math.min(8000, Math.floor(raw));
 }
 

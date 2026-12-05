@@ -94,7 +94,7 @@ export const ADMIN_NAV: NavGroup[] = [
       { href: "/desk/categories", label: "Categories", area: "settings", icon: "tag" },
       { href: "/desk/locations", label: "Locations", area: "settings", icon: "map" },
       { href: "/desk/automation", label: "Automation feeds", area: "automation", icon: "plug" },
-      { href: "/desk/settings", label: "Settings & flags", area: "settings", icon: "settings" },
+      { href: "/desk/settings", label: "Platform settings", area: "settings", icon: "settings" },
       { href: "/desk/releases", label: "App releases", area: "settings", icon: "rocket" },
       { href: "/desk/integrations", label: "Integrations & API", area: "settings", icon: "plug" },
       { href: "/desk/settings?tab=audit", label: "Audit log", area: "settings", query: ["tab", "audit"], icon: "scroll" },

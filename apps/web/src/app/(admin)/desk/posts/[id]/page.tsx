@@ -16,6 +16,14 @@ export default async function EditPost({ params }: { params: Promise<{ id: strin
     where: { id },
     include: {
       editions: true,
+      author: {
+        select: {
+          name: true,
+          kind: true,
+          verifiedStaff: true,
+          staff: { select: { role: { select: { name: true } } } },
+        },
+      },
       sourceFeed: {
         select: {
           id: true,
@@ -30,6 +38,17 @@ export default async function EditPost({ params }: { params: Promise<{ id: strin
   });
   if (!s) notFound();
   const data = await loadEditorData(ctx, s.locationId);
+  const authorDesignation =
+    s.author?.staff?.role?.name ??
+    (s.author?.kind === "CONTRIBUTOR" ? "Contributor" : s.author?.verifiedStaff ? "Infacts Desk" : null) ??
+    data.designation;
+  const authorVerified = s.author ? !!s.author.verifiedStaff : data.verified;
+  const authorByline = (() => {
+    if (!s.author?.name?.trim()) return data.byline;
+    const n = s.author.name.trim();
+    const parts = n.split(/\s+/).filter(Boolean);
+    return parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.` : n;
+  })();
   const preferredLang = s.sourceFeed?.language || s.editions.find((e) => e.headline.trim() || e.body.trim())?.language || "en";
   const articleUrl =
     s.sourceUrl?.trim() || s.ingestItem?.sourceUrl?.trim() || s.ingestItem?.canonicalUrl?.trim() || null;
@@ -54,7 +73,9 @@ export default async function EditPost({ params }: { params: Promise<{ id: strin
       locations={data.locations}
       userCounts={data.userCounts}
       totalReaders={data.totalReaders}
-      byline={data.byline}
+      byline={authorByline}
+      designation={authorDesignation}
+      verified={authorVerified}
       scope={data.scope}
       preferredLang={preferredLang}
       sourceOrigin={sourceOrigin}

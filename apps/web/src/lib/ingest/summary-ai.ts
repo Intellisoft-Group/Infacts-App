@@ -36,13 +36,16 @@ export type PunchySummaryResult =
 
 const SARVAM_CHAT_URL = "https://api.sarvam.ai/v1/chat/completions";
 
+/** Default article excerpt chars sent to Sarvam (env SARVAM_SOURCE_CHAR_CAP overrides). */
+export const SARVAM_SOURCE_CHAR_DEFAULT = 1000;
+
 /**
- * Article excerpt sent to Sarvam (default 720 — leaner input ₹).
+ * Article excerpt sent to Sarvam (default 1000 — better te/hi signal, modest input ₹↑).
  * Lead + place/outcome sentences are packed first — who/what/where at lower input cost.
  */
-function sourceCharCap() {
-  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || 720);
-  if (!Number.isFinite(raw) || raw <= 0) return 720;
+export function sourceCharCap() {
+  const raw = Number(process.env.SARVAM_SOURCE_CHAR_CAP || SARVAM_SOURCE_CHAR_DEFAULT);
+  if (!Number.isFinite(raw) || raw <= 0) return SARVAM_SOURCE_CHAR_DEFAULT;
   return Math.min(8000, Math.floor(raw));
 }
 const TITLE_CHAR_CAP = 140;
@@ -56,32 +59,39 @@ const MAX_OUT_TOKENS = 220;
 /** Abort hung Sarvam calls so ingest does not sit on a paid wait. */
 const SARVAM_FETCH_MS = 12_000;
 
-/** Outcome / action cues — prefer these when packing follow-on sentences. */
+/**
+ * Outcome / action cues — prefer these when packing follow-on sentences.
+ * Matches card-budget OUTCOME_CUE so te/hi articles keep outcome paras under the char cap.
+ */
 const OUTCOME_CUE =
-  /\b(arrest|arrested|kill|killed|die|died|dead|injur|approv|pass(ed)?|ban(ned)?|win|won|lost|order(ed)?|direct(ed)?|convict|sentence|launch|announc|fire|fired|resign|elect|vote|crash|flood|rescued?|award|fine[sd]?|₹|rs\.?)\b/i;
+  /\b(arrest|arrested|kill|killed|die|died|dead|injur|approv|pass(ed)?|ban(ned)?|win|won|lost|order(ed)?|direct(ed)?|convict|sentence|launch|announc|fire|fired|resign|elect|vote|crash|flood|rescued?|award|fine[sd]?|₹|rs\.?)\b|అరెస్ట్|మరణ|గెలిచ|ఓడిపో|ఆమోద|నిర్బంధ|దాడి|గాయపడ|మునిగ|రక్షణ|జరిమానా|आदेश|निधन|गिरफ्तार|जीत|हार|मृत्यु|घाव|बाढ़|राहत|जुर्माना|मंजूरी/i;
+
+/** Native Indic digits / currency — extra score for factual follow-ons. */
+const INDIC_FACT_CUE = /[०-९౦-౯₹]|\b\d{1,4}\b/;
 
 /**
  * Static system prompt — keep unchanging so Sarvam can cache the prefix (₹0.25/1M).
- * Dense: card shape + grammar polish + budgets. Body seal / punct tidy are local (free).
+ * Grapheme floors (not Latin word counts) + anti-hallucination. Body seal is local (free).
  */
 const SYSTEM_PROMPT =
   `Infacts card. ONLY JSON ` +
   `{"headline":"...","body":"...","places":["..."],"primaryPlace":"...","national":false,"fabricated":false}. ` +
   `Lang = user Lang only; pure native script; polished news prose (not translationese/source order); proper word spaces. ` +
-  `Finite verbs; active outcomes; body ≤2 sentences; keep Article names/numbers; no invented facts. ` +
+  `Finite verbs; active outcomes; body ≤2 sentences; keep Article names/numbers/quotes exactly; never invent facts, places, numbers, or outcomes absent from Article. ` +
+  `If Article lacks a clear outcome, one factual who/what/where sentence only — do not fabricate an ending. ` +
   `en: news punctuation. te/hi: native word order/particles — no English SVO, no MP News:/(PM Modi) tags. ` +
   `Fix mid-word breaks only; never delete real word spaces; never "...". ` +
-  `headline: ≥6 words/~40-85 graphemes; who/what(+where); no Topic/SEO/outlet; no forced end punct. ` +
-  `body: ≥12 words; (1) who/what/where/when (2) outcome; never echo headline; end . or Hindi । ; trim at sentence if over. ` +
+  `headline: ~40-85 graphemes; who/what(+where); no Topic/SEO/outlet; no forced end punct. ` +
+  `body: ≥70 graphemes; (1) who/what/where/when (2) outcome from Article; never echo headline; end . or Hindi । ; trim at sentence if over. ` +
   `headline+body ${CARD_TARGET_GRAPHEMES_MIN}-${MAX_CARD_GRAPHEMES} graphemes (aim ~${CARD_TARGET_GRAPHEMES_AIM}). ` +
-  `places 0-3 most-specific from Places/Article; primaryPlace locality>mandal>district>state; else national=true. ` +
+  `places 0-3 most-specific from Places/Article only; primaryPlace locality>mandal>district>state; else national=true. ` +
   `fabricated=true only for fake/AI/rumor/astrology junk.`;
 
 /**
  * Pack lead + high-signal follow-ons under cap (better summary signal, same ₹).
- * Scores by title overlap, places, digits, and outcome cues.
+ * Scores by title overlap, places, digits, and en/te/hi outcome cues.
  */
-function packExcerpt(
+export function packExcerpt(
   body: string,
   cap: number,
   candidates: string[],
@@ -104,7 +114,7 @@ function packExcerpt(
   const score = (p: string) => {
     const pl = p.toLowerCase();
     let s = 0;
-    if (/\d/.test(p)) s += 3;
+    if (INDIC_FACT_CUE.test(p)) s += 3;
     if (OUTCOME_CUE.test(p)) s += 4;
     for (const c of candLower) if (pl.includes(c)) s += 3;
     for (const t of titleTok) if (pl.includes(t)) s += 2;

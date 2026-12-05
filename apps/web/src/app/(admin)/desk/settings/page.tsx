@@ -5,7 +5,7 @@ import { tokens } from "@/lib/tokens";
 import { PageHeader, TabsNav, EmptyState } from "@/components/admin/ui";
 import SettingsForm from "@/components/admin/SettingsForm";
 
-export const metadata = { title: "Settings & flags" };
+export const metadata = { title: "Platform settings" };
 export const dynamic = "force-dynamic";
 
 const fmtTime = (d: Date) =>
@@ -22,7 +22,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const audit = tab === "audit";
 
   const tabs = [
-    { label: "Settings & flags", href: "/desk/settings", active: !audit },
+    { label: "Platform settings", href: "/desk/settings", active: !audit },
     { label: "Audit log", href: "/desk/settings?tab=audit", active: audit },
   ];
 
@@ -97,7 +97,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   ]);
   return (
     <>
-      <PageHeader title="Settings & flags" />
+      <PageHeader title="Platform settings" />
       <TabsNav tabs={tabs} />
       <SettingsForm
         canEdit={canEdit}

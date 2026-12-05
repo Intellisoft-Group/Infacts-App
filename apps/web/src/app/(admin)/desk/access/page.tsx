@@ -36,7 +36,7 @@ const APPROVER: Record<string, { approver: string; reason: string }> = {
   exports: { approver: "Platform admin", reason: "Export a weekly report" },
   staff: { approver: "a super admin", reason: "Add a new colleague" },
   roles: { approver: "a super admin", reason: "Check what a role can open" },
-  settings: { approver: "CTO / Head of Engineering", reason: "Change platform flags" },
+  settings: { approver: "CTO / Head of Engineering", reason: "Change platform settings" },
   automation: { approver: "Managing Editor / Desk lead", reason: "Run ingest or change a feed" },
 };
 

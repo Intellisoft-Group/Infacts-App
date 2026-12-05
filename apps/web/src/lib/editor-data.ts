@@ -84,6 +84,9 @@ export async function loadEditorData(ctx: StaffContext, locationId?: string | nu
     userCounts: readers.userCounts,
     totalReaders: readers.totalReaders,
     byline: parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.` : n || ctx.email?.split("@")[0] || "Infacts Desk",
+    /** Staff role under byline — matches reader author.designation for desk editors */
+    designation: ctx.roleName || "Infacts Desk",
+    verified: true,
     scope: ctx.districtScope || "All locations",
   };
 }

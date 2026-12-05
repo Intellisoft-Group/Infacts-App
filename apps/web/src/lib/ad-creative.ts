@@ -147,6 +147,24 @@ export const ALL_FEED_AD_FORMATS: AdFormat[] = [
   "LEAD_FORM",
 ];
 
+const VIDEO_KEYS = ["videoUrl", "durationSec", "posterUrl"] as const;
+const CAROUSEL_KEYS = ["tiles"] as const;
+const LOCAL_KEYS = ["phone", "whatsapp", "mapsUrl", "hours"] as const;
+const LEAD_KEYS = ["fields", "consentText", "thankYou"] as const;
+
+/** Drop creative keys that belong to other formats (avoids stale VIDEO→CARD residue). */
+export function pruneCreativeForFormat(format: string, creative: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...creative };
+  const drop = (keys: readonly string[]) => {
+    for (const k of keys) delete out[k];
+  };
+  if (format !== "VIDEO") drop(VIDEO_KEYS);
+  if (format !== "CAROUSEL") drop(CAROUSEL_KEYS);
+  if (format !== "LOCAL_BUSINESS") drop(LOCAL_KEYS);
+  if (format !== "LEAD_FORM") drop(LEAD_KEYS);
+  return out;
+}
+
 /** Merge flat Desk edit fields into creative JSON (client + server safe). */
 export function foldCreativeFromBody(
   format: string,
@@ -165,7 +183,8 @@ export function foldCreativeFromBody(
     body.consentText !== undefined ||
     body.thankYou !== undefined ||
     body.tiles !== undefined ||
-    body.creative !== undefined;
+    body.creative !== undefined ||
+    body.format !== undefined;
 
   if (body.creative !== undefined) {
     const c = body.creative;
@@ -227,8 +246,9 @@ export function foldCreativeFromBody(
       break;
   }
 
-  if (!has && Object.keys(base).length === 0) return undefined;
-  return base;
+  const pruned = pruneCreativeForFormat(format, base);
+  if (!has && Object.keys(pruned).length === 0) return undefined;
+  return pruned;
 }
 
 /** Flatten creative onto a campaign row for Desk edit forms. */

@@ -595,6 +595,28 @@ a.link:hover,
   width: 100%;
   max-width: 960px;
 }
+.exports-grid {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  align-items: start;
+  grid-template-columns: 1fr;
+}
+@media (min-width: 640px) {
+  .exports-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (min-width: 900px) {
+  .exports-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+@media (min-width: 1100px) {
+  .exports-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
 .side-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
@@ -2011,7 +2033,7 @@ table.tbl {
   border-radius: 20px;
   overflow: hidden;
   position: relative;
-  background: #fff;
+  background: #101116; /* reader feed canvas */
 }
 .phone-scale {
   position: absolute;
@@ -2021,6 +2043,57 @@ table.tbl {
   height: 700px;
   transform: scale(0.8);
   transform-origin: top left;
+}
+
+/* News preview: Infacts bar + inset card (matches feed_screen padding) */
+.feed-preview-root {
+  width: 390px;
+  height: 700px;
+  display: flex;
+  flex-direction: column;
+  background: #101116;
+  color: #fff;
+}
+.feed-preview-topbar {
+  height: 48px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px 0 14px;
+  box-sizing: border-box;
+}
+.feed-preview-topbar .brand-lockup {
+  gap: 8px;
+}
+.feed-preview-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.feed-preview-ico {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  color: rgba(255, 255, 255, 0.92);
+  opacity: 0.9;
+}
+.feed-preview-inset {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 6px 12px 10px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+.feed-preview-inset .scard {
+  width: 100%;
+  height: 100%;
+  border-radius: 0 0 16px 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 /* Reader-faithful in-feed full-bleed ad preview (same phone shell as news) */
@@ -2085,7 +2158,7 @@ table.tbl {
   );
 }
 .ad-preview-scrim-bot.video {
-  height: 260px;
+  height: 220px;
   background: linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent);
 }
 .ad-preview-play {
@@ -2113,10 +2186,9 @@ table.tbl {
   border-color: transparent transparent transparent #fff;
 }
 .ad-preview-duration {
-  position: absolute;
-  right: 14px;
-  top: 72px;
-  z-index: 2;
+  display: inline-flex;
+  align-self: flex-start;
+  margin: 0 0 8px;
   font-size: 12px;
   font-weight: 700;
   color: #fff;
@@ -2130,10 +2202,15 @@ table.tbl {
   bottom: 38%;
   transform: translateX(-50%);
   z-index: 2;
-  font-size: 12.5px;
+  max-width: 80%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.45);
+  font-size: 12px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.85);
-  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.9);
+  text-align: center;
+  line-height: 1.3;
 }
 .ad-preview-top {
   position: absolute;
@@ -2247,7 +2324,7 @@ table.tbl {
   width: 100%;
   min-height: 50px;
   padding: 12px 16px;
-  border-radius: 14px;
+  border-radius: 12px;
   background: #fff;
   color: #14161c;
   font-weight: 700;
@@ -2449,10 +2526,26 @@ table.tbl {
   color: #14161c;
 }
 .ad-preview-lead-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   margin: 12px 0 10px;
   font-size: 11px;
   line-height: 1.35;
   color: #5c6370;
+  cursor: pointer;
+}
+.ad-preview-lead-consent input {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.ad-preview-lead-thanks {
+  margin: 24px 8px 12px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #14161c;
+  text-align: center;
 }
 .ad-preview-lead-submit {
   width: 100%;
@@ -2463,6 +2556,9 @@ table.tbl {
   font-weight: 700;
   background: #14161c;
   color: #fff;
+  cursor: pointer;
+}
+.ad-preview-lead-submit:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -2586,6 +2682,7 @@ table.tbl {
   overflow: hidden;
   color: var(--ink);
   font-family: var(--font-inter), "Noto Sans Telugu", "Noto Sans Devanagari", system-ui, sans-serif;
+  border-radius: 0 0 16px 16px;
 }
 .scard-hero {
   position: relative;
@@ -2640,9 +2737,9 @@ table.tbl {
 }
 .scard-hero-meta {
   position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  bottom: 8px;
   z-index: 2;
   display: flex;
   align-items: flex-end;
@@ -2793,7 +2890,7 @@ table.tbl {
 .scard-foot {
   flex: 0 0 auto;
   border-top: 1px solid var(--line);
-  padding: 4px 6px;
+  padding: 8px;
   display: flex;
   align-items: center;
   justify-content: flex-end;

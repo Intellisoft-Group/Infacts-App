@@ -3,7 +3,8 @@ import { Icon } from "@/components/admin/ui";
 import { fitCardBodyDisplay } from "@/lib/card-budget";
 
 export type StoryCardItem = {
-  chip: string;
+  /** @deprecated Category chip removed — Flutter FeedCard uses place/BREAKING only */
+  chip?: string;
   breaking?: boolean;
   initial: string;
   source: string;
@@ -101,9 +102,6 @@ export default function StoryCard({
       <div className="scard-hero">
         <DelayedHeroImg src={item.heroUrl} tint={item.tint} />
         <div className="scard-hero-fade" aria-hidden="true" />
-        {item.chip ? (
-          <span className={`scard-chip top${item.breaking ? " breaking" : ""}`}>{item.chip}</span>
-        ) : null}
         <div className="scard-hero-meta">
           <div className="scard-hero-author">
             <span className="scard-ini light">{item.initial}</span>

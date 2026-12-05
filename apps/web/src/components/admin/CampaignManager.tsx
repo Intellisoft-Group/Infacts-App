@@ -54,7 +54,11 @@ export default function CampaignManager({
     <ResourceManager
       resource="campaigns"
       title={reviewOnly ? "Pending creatives" : "Campaigns"}
-      aside={reviewOnly ? "Approve to schedule · then go live from Ads" : "Views = Reader focus · served = feed insert"}
+      aside={
+        reviewOnly
+          ? "Approve → Scheduled · Go live from Ads (or auto-live when start time hits)"
+          : "Views = reader focus · Served = feed insert · Approve schedules · Go live puts it in the feed"
+      }
       canEdit={canEdit}
       hideCreate
       initialFilters={reviewOnly ? { status: "IN_REVIEW" } : undefined}

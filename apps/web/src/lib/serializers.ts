@@ -277,9 +277,10 @@ export function serializeAd(a: AdLike & { creative?: unknown }) {
     imageUrl: t.imageUrl ?? null,
     url: t.url ?? null,
   }));
+  // Plain seconds string; reader formats with a single "s" suffix.
   const duration =
     creative?.durationSec != null && Number.isFinite(Number(creative.durationSec))
-      ? `${Math.round(Number(creative.durationSec))}s`
+      ? String(Math.round(Number(creative.durationSec)))
       : null;
   const leadDefs = normalizeLeadFields(creative?.fields);
   const leadFields = leadDefs.length

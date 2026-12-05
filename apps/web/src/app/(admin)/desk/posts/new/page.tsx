@@ -16,6 +16,8 @@ export default async function NewPost() {
       userCounts={data.userCounts}
       totalReaders={data.totalReaders}
       byline={data.byline}
+      designation={data.designation}
+      verified={data.verified}
       scope={data.scope}
       story={{
         kind: "NEWS",

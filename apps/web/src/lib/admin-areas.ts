@@ -28,7 +28,7 @@ export const AREA_INFO: Record<AdminArea, [string, string]> = {
   exports: ["Data exports", "CSV and API exports"],
   staff: ["Staff", "Invite, assign, revoke"],
   roles: ["Roles & permissions", "Roles and access matrix"],
-  settings: ["Settings & flags", "Platform caps, releases, integrations, audit"],
+  settings: ["Platform settings", "Ad cadence, pay rules, legal, app settings"],
   automation: ["Automation feeds", "RSS/sitemap ingest, process queue, auto-publish"],
 };
 

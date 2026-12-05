@@ -81,7 +81,6 @@ export default async function SharePage({ params, searchParams }: Props) {
     "https://play.google.com/store/apps/details?id=com.infacts.reader";
   const appStoreUrl = process.env.NEXT_PUBLIC_APP_STORE_URL || "";
   const author = story.author?.name ?? "Infacts Desk";
-  const chip = (story.category?.nameEn ?? story.location?.name ?? "News").toUpperCase();
   const published = story.publishedAt ?? story.createdAt;
   const dateLabel = published
     ? new Date(published).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })
@@ -102,7 +101,6 @@ export default async function SharePage({ params, searchParams }: Props) {
             <div className="sw-scale">
               <StoryCard
                 item={{
-                  chip,
                   breaking: story.breaking,
                   initial: author.charAt(0).toUpperCase(),
                   source: author,

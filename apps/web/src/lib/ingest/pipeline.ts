@@ -382,6 +382,26 @@ export async function processIngestItem(id: string) {
     candidatePlaces,
   });
   if (!punchyResult.ok) {
+    const reason = punchyResult.reason || "summarize_failed";
+    const nextAttempts = (item.attempts ?? 0) + 1;
+    // Transient Sarvam/API failures: keep rawBody and mark FAILED so processPending can retry (max 3).
+    const transient =
+      /sarvam (timeout|network error|http 5\d\d)|missing SARVAM_API_KEY|sarvam unusable JSON/i.test(
+        reason,
+      );
+    if (transient && nextAttempts < 3) {
+      await prisma.ingestItem.update({
+        where: { id: item.id },
+        data: {
+          ingestStatus: "FAILED",
+          summarizeStatus: "FAILED",
+          lastError: `summarize_failed: ${reason}`.slice(0, 1000),
+          attempts: { increment: 1 },
+        },
+      });
+      console.info(`[ingest] summarize retryable item=${item.id} attempts=${nextAttempts} reason=${reason}`);
+      return { storyId: item.story?.id ?? null, published: false };
+    }
     await prisma.ingestItem.update({
       where: { id: item.id },
       data: withIngestSlimmed({
@@ -389,7 +409,7 @@ export async function processIngestItem(id: string) {
         publishStatus: "SKIPPED",
         summarizeStatus: "FAILED",
         processedAt: new Date(),
-        lastError: `summarize_failed: ${punchyResult.reason}`,
+        lastError: `summarize_failed: ${reason}`.slice(0, 1000),
         attempts: { increment: 1 },
       }),
     });

@@ -12,6 +12,7 @@ import {
 import { levelLabel } from "@/lib/location-labels";
 import { timeAgo } from "@/lib/time-ago";
 import StoryCard from "@/components/StoryCard";
+import FeedPreviewTopBar from "@/components/admin/FeedPreviewChrome";
 import { call, csrfHeaders, useToast } from "./client";
 import { LocationLevelSearch } from "./LocationLevelSearch";
 import { useLocationCascade } from "./useLocationCascade";
@@ -111,6 +112,8 @@ export default function PostEditor({
   locations,
   canEdit,
   byline,
+  designation,
+  verified,
   scope,
   userCounts,
   totalReaders,
@@ -123,6 +126,9 @@ export default function PostEditor({
   locations: EditorLocation[];
   canEdit: boolean;
   byline: string;
+  /** Role under byline — story author when editing, else current staff role */
+  designation?: string | null;
+  verified?: boolean;
   scope: string;
   /** readers per location id (for the "Shows to N readers" estimate) */
   userCounts: Record<string, number>;
@@ -295,8 +301,8 @@ export default function PostEditor({
     }
   }
 
-  const cat = categories.find((c) => c.id === s.categoryId);
-  const chip = (cat?.nameEn ?? chain[chain.length - 1]?.name ?? "NEWS").toUpperCase();
+  const previewDesignation = (designation ?? "").trim() || null;
+  const previewVerified = verified ?? false;
   const previewLang = lang;
   const storyWhen = s.publishedAt || s.scheduledAt || s.createdAt || null;
   const previewDate = formatStoryDate(storyWhen) || formatStoryDate(new Date().toISOString());
@@ -716,32 +722,36 @@ export default function PostEditor({
 
         <aside className="editor-side">
           <span className="eyebrow" style={{ alignSelf: "stretch" }}>
-            LIVE CARD PREVIEW
+            LIVE FEED PREVIEW
           </span>
           <div className="phone">
             <div className="phone-screen">
               <div className="phone-scale">
-                <StoryCard
-                  item={{
-                    chip,
-                    breaking: s.breaking,
-                    initial: byline.charAt(0).toUpperCase() || "I",
-                    source: byline,
-                    designation: "Infacts Desk",
-                    verified: true,
-                    time: previewTime,
-                    dateLabel: previewDate,
-                    location: townSel?.name
-                      ? districtSel?.name && districtSel.name !== townSel.name
-                        ? `${townSel.name} · ${districtSel.name}`
-                        : townSel.name
-                      : districtSel?.name || stateSel?.name || crumb || null,
-                    title: cur.headline || "Your headline appears here",
-                    body: cur.body || `Your headline + body (≤${MAX_CHARS} chars) appear here.`,
-                    heroUrl: s.heroUrl || null,
-                    lang: previewLang,
-                  }}
-                />
+                <div className="feed-preview-root">
+                  <FeedPreviewTopBar />
+                  <div className="feed-preview-inset">
+                    <StoryCard
+                      item={{
+                        breaking: s.breaking,
+                        initial: byline.charAt(0).toUpperCase() || "I",
+                        source: byline,
+                        designation: previewDesignation,
+                        verified: previewVerified,
+                        time: previewTime,
+                        dateLabel: previewDate,
+                        location: townSel?.name
+                          ? districtSel?.name && districtSel.name !== townSel.name
+                            ? `${townSel.name} · ${districtSel.name}`
+                            : townSel.name
+                          : districtSel?.name || stateSel?.name || crumb || null,
+                        title: cur.headline || "Your headline appears here",
+                        body: cur.body || `Your headline + body (≤${MAX_CHARS} chars) appear here.`,
+                        heroUrl: s.heroUrl || null,
+                        lang: previewLang,
+                      }}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>

@@ -19,7 +19,7 @@ export default async function ExportsPage() {
   return (
     <>
       <PageHeader title="Data exports" />
-      <div className="soft-grid-sm">
+      <div className="exports-grid">
         {EXPORTS.map((e) => (
           <div className="card acct-card" key={e.type}>
             <h2>{e.title}</h2>

@@ -255,6 +255,7 @@ export const RESOURCES: Record<string, ResDef> = {
       name: { t: "string", req: true, max: 120 },
       format: { t: "enum", values: E.adFormat },
       status: { t: "enum", values: E.campaignStatus },
+      // UI caps new copy at 80; keep 120 so older longer headlines can still save.
       headline: { t: "string", max: 120 },
       body: { t: "string", max: 400 },
       imageUrl: { t: "string", max: 500 },
