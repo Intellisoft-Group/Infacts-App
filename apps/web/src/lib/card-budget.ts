@@ -8,10 +8,10 @@ export const MAX_CARD_WORDS = 70;
  * ~3 headline lines + ~7 body lines (Indic-safe on ~326px). Short/long words vary;
  * graphemes track visible width, not English word counts.
  */
-export const MAX_CARD_GRAPHEMES = 340;
+export const MAX_CARD_GRAPHEMES = 360;
 /** Soft aim band for prompts (fill toward a full 3+7 card; never pad after truncate). */
 export const CARD_TARGET_GRAPHEMES_MIN = 300;
-export const CARD_TARGET_GRAPHEMES_AIM = 320;
+export const CARD_TARGET_GRAPHEMES_AIM = 340;
 /** Soft headline max (~3 lines at 18/24 on Flutter width). */
 export const MAX_HEAD_GRAPHEMES = 85;
 /** UI line model mirrored from reader FeedCard (documentation + prompt parity). */
@@ -370,8 +370,18 @@ function trimHeadlineByGraphemes(headline: string, maxHeadGraphemes: number) {
 function scoreBodySentence(s: string): number {
   let n = 0;
   if (/\d/.test(s)) n += 3;
-  if (OUTCOME_CUE.test(s)) n += 3;
+  if (OUTCOME_CUE.test(s)) n += 4;
+  // Forward-looking / consequence verbs often carry the “what happens next” meaning.
+  if (
+    /\b(will|would|begin|start|set\s+to|expected\s+to|plans?\s+to|to\s+be\s+produced|court|tender|priorit)/i.test(
+      s,
+    )
+  ) {
+    n += 3;
+  }
   if (s.length >= 40) n += 1;
+  // Slightly prefer later/shorter outcome lines over long setup leads.
+  if (s.length > 180) n -= 1;
   return n;
 }
 
@@ -468,6 +478,107 @@ function isCompleteBodyClause(text: string): boolean {
   if (endsWithSentenceStop(t)) return true;
   if (/;["'”’»)\]\}]*$/u.test(t)) return true;
   return sentenceEndIndices(t).length > 0;
+}
+
+/** Split body into complete sentence chunks (stop included). */
+function bodySentences(body: string): string[] {
+  const b = body.replace(/\s+/g, " ").trim();
+  if (!b) return [];
+  const ends = sentenceEndIndices(b);
+  if (!ends.length) return isCompleteBodyClause(b) ? [b] : [];
+  const out: string[] = [];
+  let start = 0;
+  for (const idx of ends) {
+    const end = extendPastClosing(b, idx);
+    const chunk = b.slice(start, end).trim();
+    if (chunk) out.push(chunk);
+    start = end;
+  }
+  return out;
+}
+
+/**
+ * Prefer who/what + outcome when both fit; otherwise the single sentence with
+ * the strongest meaning (outcome cues), never a mid-clause stub.
+ */
+function pickMeaningBody(
+  headline: string,
+  body: string,
+  maxGraphemes: number,
+): { headline: string; body: string } {
+  let h = headline.trim();
+  const sentences = bodySentences(body);
+  if (sentences.length === 0) return { headline: h, body: "" };
+  if (sentences.length === 1) {
+    const only = sentences[0]!;
+    while (
+      combinedGraphemeLength(h, only) > maxGraphemes &&
+      wordsOf(h).length > 4
+    ) {
+      h = stripDanglingHeadlineTail(trimWords(h, wordsOf(h).length - 1, true));
+    }
+    if (combinedGraphemeLength(h, only) <= maxGraphemes) {
+      return { headline: h, body: only };
+    }
+    return { headline: h, body: "" };
+  }
+
+  // Prefer first + best later (outcome-weighted), else first+second.
+  let bestIdx = 1;
+  let bestScore = scoreBodySentence(sentences[1]!);
+  for (let i = 2; i < sentences.length; i++) {
+    const sc = scoreBodySentence(sentences[i]!);
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestIdx = i;
+    }
+  }
+  const pair = `${sentences[0]} ${sentences[bestIdx]}`.trim();
+
+  let hPair = h;
+  while (
+    combinedGraphemeLength(hPair, pair) > maxGraphemes &&
+    wordsOf(hPair).length > 4
+  ) {
+    hPair = stripDanglingHeadlineTail(trimWords(hPair, wordsOf(hPair).length - 1, true));
+  }
+  if (combinedGraphemeLength(hPair, pair) <= maxGraphemes) {
+    return { headline: hPair, body: pair };
+  }
+
+  // Pair still too long — keep the single sentence with more meaning (outcome > lead).
+  let pick = sentences[0]!;
+  let pickScore = scoreBodySentence(pick);
+  for (let i = 1; i < sentences.length; i++) {
+    const sc = scoreBodySentence(sentences[i]!);
+    // Prefer outcome-bearing lines when dropping to one sentence.
+    if (sc > pickScore) {
+      pick = sentences[i]!;
+      pickScore = sc;
+    }
+  }
+  let hOne = h;
+  while (
+    combinedGraphemeLength(hOne, pick) > maxGraphemes &&
+    wordsOf(hOne).length > 4
+  ) {
+    hOne = stripDanglingHeadlineTail(trimWords(hOne, wordsOf(hOne).length - 1, true));
+  }
+  if (combinedGraphemeLength(hOne, pick) <= maxGraphemes) {
+    return { headline: hOne, body: pick };
+  }
+  // Last resort: first sentence only with shrunken head.
+  const first = sentences[0]!;
+  while (
+    combinedGraphemeLength(hOne, first) > maxGraphemes &&
+    wordsOf(hOne).length > 4
+  ) {
+    hOne = stripDanglingHeadlineTail(trimWords(hOne, wordsOf(hOne).length - 1, true));
+  }
+  if (combinedGraphemeLength(hOne, first) <= maxGraphemes) {
+    return { headline: hOne, body: first };
+  }
+  return { headline: hOne, body: "" };
 }
 
 function trimBodyByGraphemes(headline: string, body: string, maxGraphemes: number) {
@@ -576,24 +687,24 @@ export function fitCardEdition(
       b = one;
     }
   }
+
+  // Prefer who/what + outcome from the full original body (not the already-trimmed stub).
+  {
+    const meaning = pickMeaningBody(h, originalBody, maxGraphemes);
+    h = polishHeadline(stripDanglingHeadlineTail(meaning.headline));
+    b = meaning.body;
+  }
+
   b = ensureBodyMark(b, lang);
 
   // Body seal may add a grapheme — never word-chop mid-sentence; cut on sentence boundaries.
   let guard = 0;
   while (combinedGraphemeLength(h, b) > maxGraphemes && wordsOf(b).length > 1 && guard < 12) {
     const before = b;
-    b = trimBodyByGraphemes(h, b, maxGraphemes);
-    b = tidyTruncatedBody(b);
-    if (combinedGraphemeLength(h, b) > maxGraphemes) {
-      // Drop second sentence; keep first complete clause only.
-      const one = firstCompleteSentenceBody(b);
-      b =
-        one && isCompleteBodyClause(one) && one !== b
-          ? one
-          : tidyTruncatedBody(trimBodyByGraphemes(h, b, maxGraphemes));
-    }
-    b = ensureBodyMark(b, lang);
-    if (b === before) break;
+    const meaning = pickMeaningBody(h, b, maxGraphemes);
+    h = polishHeadline(stripDanglingHeadlineTail(meaning.headline));
+    b = ensureBodyMark(meaning.body, lang);
+    if (b === before && h === meaning.headline) break;
     guard += 1;
   }
   guard = 0;
@@ -601,9 +712,9 @@ export function fitCardEdition(
     h = polishHeadline(stripDanglingHeadlineTail(trimWords(h, wordsOf(h).length - 1, true)));
     h = firstSentence(h);
     h = stripDanglingHeadlineTail(h);
-    b = trimBodyByGraphemes(h, b, maxGraphemes);
-    b = tidyTruncatedBody(b);
-    b = ensureBodyMark(b, lang);
+    const meaning = pickMeaningBody(h, b || originalBody, maxGraphemes);
+    h = polishHeadline(stripDanglingHeadlineTail(meaning.headline));
+    b = ensureBodyMark(meaning.body, lang);
     guard += 1;
   }
 

@@ -52,6 +52,7 @@ ok("line model 3 head", CARD_MAX_HEADLINE_LINES === 3);
 ok("line model 7 body", CARD_MAX_BODY_LINES === 7);
 ok("head grapheme ≈ 3 lines", MAX_HEAD_GRAPHEMES === 85);
 ok("fill min 300", CARD_TARGET_GRAPHEMES_MIN === 300);
+ok("card max 360", MAX_CARD_GRAPHEMES === 360);
 
 const teBody =
   "విజయవాడలో పోలీసులు ఒక వ్యక్తిని విచారించారు. " +
@@ -202,6 +203,23 @@ const longHeadFit = fitCardEdition(
 ok(
   "long headline no dangling of/the",
   !/\b(the|a|an|of|to|in|for)\s*$/i.test(longHeadFit.headline),
+);
+
+const meaningFit = fitCardEdition(
+  "City officials announce major infrastructure overhaul spanning downtown corridors",
+  "City officials announced a major infrastructure overhaul spanning several downtown corridors after months of public consultation with resident groups and traders. " +
+    "Contractors will begin work next month once the tender is finalized and officials said damaged stretches will be prioritized for repairs.",
+  { language: "en", maxGraphemes: MAX_CARD_GRAPHEMES },
+);
+ok(
+  "meaning keeps outcome or scored sentence",
+  /contractors|begin work|tender|priorit/i.test(meaningFit.body) ||
+    /overhaul|consultation/i.test(meaningFit.body),
+);
+ok("meaning body ends clean", endsClean(meaningFit.body, "en"));
+ok(
+  "meaning under cap",
+  combinedGraphemeLength(meaningFit.headline, meaningFit.body) <= MAX_CARD_GRAPHEMES,
 );
 
 if (fails) {

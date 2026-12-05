@@ -85,6 +85,7 @@ const SYSTEM_PROMPT =
   `headline: ≤~3 lines (~40-85 graphemes); who/what(+where); no Topic/SEO/outlet; no forced end punct. ` +
   `body: ≤~7 lines; when Article supports it write exactly 2 short complete sentences—(1) who/what/where/when (2) outcome; never echo headline. ` +
   `Every body sentence MUST end with . (en/te) or Hindi । — never leave an unpunctuated long clause. ` +
+  `Keep each body sentence short (~≤140 graphemes) so BOTH fit the card; never write one long sentence that forces the outcome to be dropped. ` +
   `Prefer two short complete sentences that both fit over one long sentence that would be cut. ` +
   `Fill the card when Article has facts: headline+body ${CARD_TARGET_GRAPHEMES_MIN}-${MAX_CARD_GRAPHEMES} graphemes (aim ~${CARD_TARGET_GRAPHEMES_AIM}); do not under-write stubs. ` +
   `places 0-3 most-specific from Places/Article only; primaryPlace locality>mandal>district>state; else national=true. ` +
