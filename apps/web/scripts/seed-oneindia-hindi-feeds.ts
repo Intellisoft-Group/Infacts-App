@@ -27,7 +27,6 @@ const CATEGORIES: Array<{
 }> = [
   { slug: "entertainment", nameEn: "Entertainment", nameTe: "వినోదం", nameHi: "मनोरंजन" },
   { slug: "science", nameEn: "Science", nameTe: "సైన్స్", nameHi: "विज्ञान" },
-  { slug: "astrology", nameEn: "Astrology", nameTe: "జ్యోతిష్యం", nameHi: "ज्योतिष" },
   { slug: "lifestyle", nameEn: "Lifestyle", nameTe: "లైఫ్‌స్టైల్", nameHi: "लाइफस्टाइल" },
   { slug: "religion", nameEn: "Religion", nameTe: "మతం", nameHi: "धर्म" },
   { slug: "travel", nameEn: "Travel", nameTe: "ప్రయాణం", nameHi: "यात्रा" },

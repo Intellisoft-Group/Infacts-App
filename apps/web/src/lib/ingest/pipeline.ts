@@ -13,6 +13,7 @@ import { canonicalUrl, fetchFeedItems, fingerprint } from "./rss";
 import {
   cardNeedsQuarantine,
   isNearDuplicateHeadline,
+  looksAstrologyFeed,
   looksExclusiveItem,
   looksFabricatedItem,
   stripLeadMetadata,
@@ -203,8 +204,17 @@ export async function ingestDueFeeds(limit = 40) {
     where: { active: true },
     orderBy: { updatedAt: "asc" },
     take: Math.max(limit * 3, limit),
+    include: { category: { select: { slug: true } } },
   });
-  const feeds = allFeeds.filter((feed) => !feed.lastFetchedAt || feed.lastFetchedAt <= dueBefore(feed.pollMinutes)).slice(0, limit);
+  // Never poll astrology-section feeds (any publisher).
+  const eligible = allFeeds.filter(
+    (feed) =>
+      feed.category?.slug !== "astrology" &&
+      !looksAstrologyFeed(feed.name, feed.feedUrl),
+  );
+  const feeds = eligible
+    .filter((feed) => !feed.lastFetchedAt || feed.lastFetchedAt <= dueBefore(feed.pollMinutes))
+    .slice(0, limit);
   let total = 0;
   for (const feed of feeds as FeedRow[]) {
     try {

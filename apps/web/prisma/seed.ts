@@ -192,7 +192,13 @@ async function main() {
     },
   });
 
-  const categories = [
+  const categories: Array<{
+    slug: string;
+    nameEn: string;
+    nameTe: string;
+    nameHi: string;
+    active?: boolean;
+  }> = [
     { slug: "local", nameEn: "Local", nameTe: "స్థానికం", nameHi: "स्थानीय" },
     { slug: "politics", nameEn: "Politics", nameTe: "రాజకీయాలు", nameHi: "राजनीति" },
     { slug: "sports", nameEn: "Sports", nameTe: "క్రీడలు", nameHi: "खेल" },
@@ -203,17 +209,19 @@ async function main() {
     { slug: "business", nameEn: "Business", nameTe: "వ్యాపారం", nameHi: "व्यवसाय" },
     { slug: "entertainment", nameEn: "Entertainment", nameTe: "వినోదం", nameHi: "मनोरंजन" },
     { slug: "science", nameEn: "Science", nameTe: "సైన్స్", nameHi: "विज्ञान" },
-    { slug: "astrology", nameEn: "Astrology", nameTe: "జ్యోతిష్యం", nameHi: "ज्योतिष" },
+    // Kept for legacy FKs but always inactive — never shown or ingested.
+    { slug: "astrology", nameEn: "Astrology", nameTe: "జ్యోతిష్యం", nameHi: "ज्योतिष", active: false },
     { slug: "lifestyle", nameEn: "Lifestyle", nameTe: "లైఫ్‌స్టైల్", nameHi: "लाइफस्टाइल" },
     { slug: "religion", nameEn: "Religion", nameTe: "మతం", nameHi: "धर्म" },
     { slug: "travel", nameEn: "Travel", nameTe: "ప్రయాణం", nameHi: "यात्रा" },
   ];
 
   for (const [i, c] of categories.entries()) {
+    const { active = true, ...names } = c;
     await prisma.category.upsert({
       where: { slug: c.slug },
-      update: { ...c, sortOrder: i },
-      create: { ...c, sortOrder: i },
+      update: { ...names, active, sortOrder: i },
+      create: { ...names, active, sortOrder: i },
     });
   }
 

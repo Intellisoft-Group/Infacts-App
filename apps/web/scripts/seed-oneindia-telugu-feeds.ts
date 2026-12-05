@@ -26,7 +26,6 @@ const CATEGORIES: Array<{
 }> = [
   { slug: "entertainment", nameEn: "Entertainment", nameTe: "వినోదం", nameHi: "मनोरंजन" },
   { slug: "science", nameEn: "Science", nameTe: "సైన్స్", nameHi: "विज्ञान" },
-  { slug: "astrology", nameEn: "Astrology", nameTe: "జ్యోతిష్యం", nameHi: "ज्योतिष" },
 ];
 
 const FEEDS: Array<{ name: string; path: string; categorySlug: string; active?: boolean }> = [
