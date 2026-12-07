@@ -249,11 +249,9 @@ async function sendFcmHttpV1(
             body: JSON.stringify({
               message: {
                 token,
+                // Tray/lock screen: title only — never send description body.
                 notification: {
                   title: payload.title,
-                  ...((payload.body || "").trim()
-                    ? { body: (payload.body || "").trim() }
-                    : {}),
                   ...(image ? { image } : {}),
                 },
                 android: {
@@ -330,11 +328,9 @@ async function sendFcmLegacy(
         body: JSON.stringify({
           registration_ids: batch,
           priority: "high",
+          // Tray/lock screen: title only — never send description body.
           notification: {
             title: payload.title,
-            ...((payload.body || "").trim()
-              ? { body: (payload.body || "").trim() }
-              : {}),
             sound: "default",
             android_channel_id: "infacts_alerts",
             icon: FCM_BRAND_ICON,
@@ -1079,12 +1075,11 @@ async function sendStoryPushNow(opts: {
       continue;
     }
 
-    // Title + body both carry the headline so lock screens always show the news title.
+    // FCM tray shows title only (no description line).
     const fcm = await sendFcmToTokens(uniqueTokens, {
       title,
-      body: title,
       imageUrl,
-      data: { ...data, title, body: title },
+      data: { ...data, title },
     });
     if (opts.applyThrottle && fcm.success > 0) {
       markTokensPushed(uniqueTokens, now);
