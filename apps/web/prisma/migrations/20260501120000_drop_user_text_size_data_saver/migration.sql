@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "User" DROP COLUMN IF EXISTS "textSize";
+ALTER TABLE "User" DROP COLUMN IF EXISTS "dataSaver";

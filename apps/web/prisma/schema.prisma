@@ -1,0 +1,951 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserKind {
+  READER
+  CONTRIBUTOR
+  STAFF
+}
+
+enum UserGender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum StoryKind {
+  NEWS
+  BREAKING
+  VIDEO
+  POLL
+  SPONSORED
+}
+
+enum StoryStatus {
+  DRAFT
+  IN_REVIEW
+  SCHEDULED
+  PUBLISHED
+  REJECTED
+  ARCHIVED
+}
+
+enum Reach {
+  LOCAL
+  DISTRICT
+  STATE
+  NATIONAL
+}
+
+enum StoryOrigin {
+  MANUAL
+  AUTO_RSS
+}
+
+enum LocationLevel {
+  STATE
+  DISTRICT
+  MANDAL
+  LOCALITY
+  PINCODE
+}
+
+enum AccessLevel {
+  NONE
+  VIEW
+  EDIT
+  FULL
+}
+
+enum ApplicationStatus {
+  DRAFT
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum TaskStatus {
+  OPEN
+  CLAIMED
+  SUBMITTED
+  CLOSED
+}
+
+enum ClaimVerdict {
+  TRUE
+  FALSE
+  MISLEADING
+  CHECKING
+  UNVERIFIED
+}
+
+enum ReactionKind {
+  LIKE
+  DISLIKE
+}
+
+enum CampaignStatus {
+  DRAFT
+  IN_REVIEW
+  SCHEDULED
+  LIVE
+  PAUSED
+  ENDED
+}
+
+enum AdFormat {
+  SPONSORED_CARD
+  VIDEO
+  CAROUSEL
+  LOCAL_BUSINESS
+  LEAD_FORM
+}
+
+enum PayoutStatus {
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+}
+
+enum TipStatus {
+  OPEN
+  TRIAGED
+  CLOSED
+}
+
+enum NotificationKind {
+  SYSTEM
+  BREAKING
+  STORY
+  DESK
+  PAYOUT
+  TASK
+}
+
+model User {
+  id             String    @id @default(cuid())
+  phone          String?   @unique
+  email          String?   @unique
+  name           String?
+  gender         UserGender?
+  profileCompletedAt DateTime?
+  avatarUrl      String?
+  kind           UserKind  @default(READER)
+  language       String    @default("en")
+  darkMode       Boolean   @default(false)
+  guest          Boolean   @default(false)
+  locationId     String?
+  location       Location? @relation(fields: [locationId], references: [id])
+  topics         String[]  @default([])
+  onDuty         Boolean   @default(false)
+  verifiedStaff  Boolean   @default(false)
+  contributorId  String?   @unique
+  lastLoginAt    DateTime?
+  lastLoginPhone String?
+  /// Last time the reader app contacted the API (FCM register / presence). Not cleared on background.
+  lastSeenAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  staff               Staff?
+  otpChallenges       OtpChallenge[]
+  phoneChangeLogs     PhoneChangeLog[]
+  refreshTokens       RefreshToken[]
+  adminSessions       AdminSession[]
+  fcmTokens           FcmToken[]
+  storiesAuthored     Story[]              @relation("StoryAuthor")
+  likes               StoryLike[]
+  saves               StorySave[]
+  history             StoryHistory[]
+  views               StoryView[]
+  reports             StoryReport[]
+  comments            StoryComment[]
+  notifications       Notification[]
+  applications        ContributorApplication[]
+  claimedTasks        Task[]               @relation("TaskClaimant")
+  deskMessages        DeskMessage[]
+  payoutProfile       PayoutProfile?
+  earnings            Earning[]
+  factClaims          FactCheckClaim[]
+  grievances          Grievance[]
+  followedStories     StoryFollow[]
+  pollVotes           PollVote[]
+  tips                ReaderTip[]
+}
+
+/// Immutable phone bind / change history for safety & verification.
+model PhoneChangeLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  oldPhone  String?
+  newPhone  String
+  reason    String
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([newPhone])
+  @@index([oldPhone])
+}
+
+model Staff {
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleId        String
+  role          Role      @relation(fields: [roleId], references: [id])
+  passwordHash  String
+  districtScope String?
+  totpSecret    String?
+  totpEnabled   Boolean   @default(false)
+  active        Boolean   @default(true)
+  shiftStart    DateTime?
+  shiftEnd      DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  auditLogs     AuditLog[]
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  name        String           @unique
+  description String?
+  permissions RolePermission[]
+  staff       Staff[]
+  createdAt   DateTime         @default(now())
+}
+
+model RolePermission {
+  id     String      @id @default(cuid())
+  roleId String
+  role   Role        @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  area   String
+  level  AccessLevel @default(NONE)
+
+  @@unique([roleId, area])
+}
+
+model OtpChallenge {
+  id        String   @id @default(cuid())
+  phone     String
+  codeHash  String
+  expiresAt DateTime
+  consumed  Boolean  @default(false)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@index([phone])
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+// Staff admin-console sessions (max 3 concurrent devices per user)
+model AdminSession {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent String?
+  ip        String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model FcmToken {
+  id             String    @id @default(cuid())
+  token          String    @unique
+  platform       String
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt      DateTime  @default(now())
+  /// Last time this device reported being on the Feed tab (foreground).
+  activeOnFeedAt DateTime?
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  nameEn    String
+  nameTe    String?
+  nameHi    String?
+  icon      String?
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  stories   Story[]
+  sourceFeeds SourceFeed[]
+  ingestItems IngestItem[]
+  createdAt DateTime @default(now())
+}
+
+model Location {
+  id           String        @id @default(cuid())
+  name         String
+  nameTe       String?
+  nameHi       String?
+  level        LocationLevel
+  lat          Float?
+  lng          Float?
+  /// 6-digit India PIN when level is PINCODE (also set on some towns).
+  postalCode   String?
+  /// Stable external id (e.g. LGD / import key) for idempotent upserts.
+  externalCode String?
+  parentId     String?
+  parent       Location?     @relation("LocationTree", fields: [parentId], references: [id])
+  children     Location[]    @relation("LocationTree")
+  users        User[]
+  stories      Story[]
+  sourceFeeds  SourceFeed[]
+  ingestItems  IngestItem[]
+  essentials   LocalEssential[]
+  tasks        Task[]
+  createdAt    DateTime      @default(now())
+
+  @@unique([externalCode])
+  @@index([level, parentId])
+  @@index([lat, lng])
+  @@index([name])
+  @@index([postalCode])
+}
+
+model Story {
+  id           String      @id @default(cuid())
+  kind         StoryKind   @default(NEWS)
+  status       StoryStatus @default(DRAFT)
+  origin       StoryOrigin @default(MANUAL)
+  reach        Reach       @default(LOCAL)
+  categoryId   String?
+  category     Category?   @relation(fields: [categoryId], references: [id])
+  locationId   String?
+  location     Location?   @relation(fields: [locationId], references: [id])
+  sourceFeedId String?
+  sourceFeed   SourceFeed? @relation(fields: [sourceFeedId], references: [id])
+  authorId     String?
+  author       User?       @relation("StoryAuthor", fields: [authorId], references: [id])
+  ingestItemId String?     @unique
+  ingestItem   IngestItem? @relation(fields: [ingestItemId], references: [id])
+  sourceUrl    String?
+  heroUrl      String?
+  videoUrl     String?
+  autoScore    Float?
+  autoFlags    Json?
+  summaryMethod String?
+  translationProvider String?
+  imageOrigin  String?
+  breaking     Boolean     @default(false)
+  pushOnPublish Boolean    @default(true)
+  scheduledAt  DateTime?
+  publishedAt  DateTime?
+  rejectedReason String?
+  viewCount    Int         @default(0)
+  likeCount    Int         @default(0)
+  dislikeCount Int         @default(0)
+  commentCount Int         @default(0)
+  saveCount    Int         @default(0)
+  shareCount   Int         @default(0)
+  curatedRank  Int?
+  legalHold    Boolean     @default(false)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  editions   StoryEdition[]
+  media      MediaAsset[]
+  pollOptions PollOption[]
+  likes      StoryLike[]
+  saves      StorySave[]
+  history    StoryHistory[]
+  views      StoryView[]
+  reports    StoryReport[]
+  comments   StoryComment[]
+  deskMessages DeskMessage[]
+  earnings   Earning[]
+  follows    StoryFollow[]
+  timeline   StoryTimelineEvent[]
+  task       Task?
+
+  @@index([status, publishedAt])
+  @@index([kind, status])
+  @@index([locationId])
+  @@index([reach])
+  @@index([status, scheduledAt])
+  @@index([curatedRank])
+  @@index([origin, status, createdAt])
+  @@index([sourceFeedId, status])
+}
+
+model StoryEdition {
+  id        String   @id @default(cuid())
+  storyId   String
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  language  String
+  headline  String
+  body      String
+  wordCount Int      @default(0)
+
+  @@unique([storyId, language])
+}
+
+model MediaAsset {
+  id        String   @id @default(cuid())
+  url       String
+  objectKey String?
+  sourceUrl String?
+  provider  String?
+  mimeType  String
+  width     Int?
+  height    Int?
+  sizeBytes Int?
+  alt       String?
+  license   String?
+  attribution String?
+  storyId   String?
+  story     Story?   @relation(fields: [storyId], references: [id])
+  uploadedBy String?
+  createdAt DateTime @default(now())
+}
+
+/// News company / outlet that groups multiple language+category RSS feeds.
+model SourcePublisher {
+  id        String       @id @default(cuid())
+  name      String
+  siteUrl   String?
+  logoUrl   String?
+  active    Boolean      @default(true)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  feeds     SourceFeed[]
+
+  @@index([name])
+}
+
+model SourceFeed {
+  id              String      @id @default(cuid())
+  name            String
+  feedUrl         String      @unique
+  siteUrl         String?
+  language        String      @default("en")
+  publisherId     String?
+  publisher       SourcePublisher? @relation(fields: [publisherId], references: [id], onDelete: SetNull)
+  categoryId      String?
+  category        Category?   @relation(fields: [categoryId], references: [id])
+  locationId      String?
+  location        Location?   @relation(fields: [locationId], references: [id])
+  reach           Reach       @default(NATIONAL)
+  active          Boolean     @default(true)
+  trusted         Boolean     @default(true)
+  autoPublish     Boolean     @default(true)
+  // Copy article URL onto Story.sourceUrl so Reader shows "Read full story".
+  attachSourceUrl Boolean     @default(false)
+  pollMinutes     Int         @default(15)
+  searchImageFallback Boolean @default(true)
+  lastFetchedAt   DateTime?
+  lastError       String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  stories         Story[]
+  ingestItems     IngestItem[]
+
+  @@index([active, pollMinutes])
+  @@index([trusted, autoPublish])
+  @@index([publisherId, language])
+}
+
+model IngestItem {
+  id                String    @id @default(cuid())
+  sourceFeedId      String
+  sourceFeed        SourceFeed @relation(fields: [sourceFeedId], references: [id], onDelete: Cascade)
+  story             Story?
+  sourceGuid        String?
+  canonicalUrl      String
+  sourceUrl         String
+  dedupeFingerprint String    @unique
+  sourceDomain      String?
+  language          String    @default("en")
+  rawTitle          String
+  rawBody           String?
+  rawSummary        String?
+  publishedAt       DateTime?
+  sourceImageUrl    String?
+  fallbackImageUrl  String?
+  bunnyImageUrl     String?
+  bunnyObjectKey    String?
+  imageOrigin       String?
+  imageLicense      String?
+  imageAttribution  String?
+  ingestStatus      String    @default("PENDING")
+  organizeStatus    String    @default("PENDING")
+  summarizeStatus   String    @default("PENDING")
+  translationStatus String    @default("PENDING")
+  publishStatus     String    @default("PENDING")
+  autoPublishChosen Boolean   @default(false)
+  autoScore         Float?
+  categoryId        String?
+  category          Category? @relation(fields: [categoryId], references: [id])
+  locationId        String?
+  location          Location? @relation(fields: [locationId], references: [id])
+  reach             Reach?
+  sourcePayload     Json?
+  processingLog     Json?
+  lastError         String?
+  attempts          Int       @default(0)
+  fetchedAt         DateTime  @default(now())
+  processedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  translations      TranslationUsage[]
+
+  @@index([sourceFeedId, fetchedAt])
+  @@index([ingestStatus, fetchedAt])
+  @@index([publishStatus, autoPublishChosen])
+  @@index([categoryId, locationId])
+}
+
+model TranslationUsage {
+  id            String     @id @default(cuid())
+  ingestItemId  String
+  ingestItem    IngestItem @relation(fields: [ingestItemId], references: [id], onDelete: Cascade)
+  provider      String
+  sourceLanguage String
+  targetLanguage String
+  status        String     @default("PENDING")
+  charCount     Int        @default(0)
+  costEstimate  Float?
+  error         String?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@index([ingestItemId, status])
+  @@index([provider, createdAt])
+}
+
+model PollOption {
+  id        String     @id @default(cuid())
+  storyId   String
+  story     Story      @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  label     String
+  sortOrder Int        @default(0)
+  votes     PollVote[]
+}
+
+model PollVote {
+  id        String     @id @default(cuid())
+  optionId  String
+  option    PollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime   @default(now())
+
+  @@unique([optionId, userId])
+}
+
+model StoryLike {
+  id        String       @id @default(cuid())
+  storyId   String
+  story     Story        @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      ReactionKind @default(LIKE)
+  createdAt DateTime     @default(now())
+
+  @@unique([storyId, userId])
+  @@index([storyId, kind])
+}
+
+model StoryComment {
+  id        String   @id @default(cuid())
+  storyId   String
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body      String
+  hidden    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([storyId, createdAt])
+  @@index([userId])
+}
+
+model StorySave {
+  id        String   @id @default(cuid())
+  storyId   String
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([storyId, userId])
+}
+
+model StoryHistory {
+  id         String   @id @default(cuid())
+  storyId    String
+  story      Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  viewedAt   DateTime @default(now())
+
+  @@index([userId, viewedAt])
+}
+
+model StoryView {
+  id         String   @id @default(cuid())
+  storyId    String
+  story      Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  deviceId   String?
+  seconds    Int      @default(0)
+  counted    Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([storyId, userId])
+  @@index([storyId, deviceId])
+}
+
+model StoryReport {
+  id        String   @id @default(cuid())
+  storyId   String
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  reason    String
+  details   String?
+  status    String   @default("open")
+  createdAt DateTime @default(now())
+}
+
+model StoryFollow {
+  id        String   @id @default(cuid())
+  storyId   String
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([storyId, userId])
+}
+
+model StoryTimelineEvent {
+  id        String   @id @default(cuid())
+  storyId   String
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  title     String
+  body      String?
+  occurredAt DateTime @default(now())
+  sortOrder Int      @default(0)
+}
+
+model FactCheckClaim {
+  id          String       @id @default(cuid())
+  userId      String?
+  user        User?        @relation(fields: [userId], references: [id])
+  claimText   String?
+  claimUrl    String?
+  imageUrl    String?
+  verdict     ClaimVerdict @default(CHECKING)
+  verdictNote String?
+  reviewedBy  String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model LocalEssential {
+  id         String   @id @default(cuid())
+  locationId String
+  location   Location @relation(fields: [locationId], references: [id])
+  kind       String
+  title      String
+  value      String
+  unit       String?
+  meta       Json?
+  updatedAt  DateTime @updatedAt
+  createdAt  DateTime @default(now())
+
+  @@index([locationId, kind])
+}
+
+model AudioBrief {
+  id          String   @id @default(cuid())
+  language    String   @default("en")
+  title       String
+  audioUrl    String
+  durationSec Int      @default(0)
+  publishedAt DateTime @default(now())
+  chapters    Json?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
+model ContributorApplication {
+  id            String            @id @default(cuid())
+  userId        String
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status        ApplicationStatus @default(DRAFT)
+  fullName      String?
+  city          String?
+  languages     String[]          @default([])
+  about         String?
+  idFrontUrl    String?
+  idBackUrl     String?
+  selfieUrl     String?
+  rejectReason  String?
+  reviewedBy    String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+}
+
+model Task {
+  id          String     @id @default(cuid())
+  title       String
+  description String?
+  locationId  String?
+  location    Location?  @relation(fields: [locationId], references: [id])
+  payHintInr  Int?
+  status      TaskStatus @default(OPEN)
+  claimedById String?
+  claimedBy   User?      @relation("TaskClaimant", fields: [claimedById], references: [id])
+  storyId     String?    @unique
+  story       Story?     @relation(fields: [storyId], references: [id])
+  dueAt       DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model DeskMessage {
+  id        String   @id @default(cuid())
+  storyId   String
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  body      String
+  fromDesk  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([storyId, createdAt])
+}
+
+model PayoutProfile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  upiId     String?
+  pan       String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Earning {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storyId     String
+  story       Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  viewCount   Int      @default(0)
+  amountInr   Float    @default(0)
+  periodStart DateTime
+  periodEnd   DateTime
+  payoutBatchId String?
+  payoutBatch PayoutBatch? @relation(fields: [payoutBatchId], references: [id])
+  createdAt   DateTime @default(now())
+
+  @@index([userId, periodEnd])
+}
+
+model PayoutBatch {
+  id        String       @id @default(cuid())
+  status    PayoutStatus @default(PENDING)
+  totalInr  Float        @default(0)
+  weekOf    DateTime
+  paidAt    DateTime?
+  notes     String?
+  earnings  Earning[]
+  createdAt DateTime     @default(now())
+}
+
+model Advertiser {
+  id        String     @id @default(cuid())
+  name      String
+  email     String?
+  phone     String?
+  campaigns Campaign[]
+  invoices  Invoice[]
+  createdAt DateTime   @default(now())
+}
+
+model Campaign {
+  id           String         @id @default(cuid())
+  advertiserId String
+  advertiser   Advertiser     @relation(fields: [advertiserId], references: [id])
+  name         String
+  format       AdFormat       @default(SPONSORED_CARD)
+  status       CampaignStatus @default(DRAFT)
+  headline     String?
+  body         String?
+  imageUrl     String?
+  ctaUrl       String?
+  ctaLabel     String?
+  /// Format-specific creative payload (video, tiles, local contacts, lead fields).
+  creative     Json?
+  targetReach  Reach?
+  targetDistrict String?
+  startAt      DateTime?
+  endAt        DateTime?
+  budgetInr    Float?
+  /// Feed JSON insertions (not reader views).
+  served         Int          @default(0)
+  /// Client view impressions (Reader focused ≥ ~2s).
+  impressions    Int          @default(0)
+  clicks         Int          @default(0)
+  /// VIDEO ads: progress ≥ ~90% once per play-through window.
+  completedViews Int          @default(0)
+  /// Accepted lead-form conversions (after soft dedupe).
+  leadsCount     Int          @default(0)
+  leads        AdLead[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+}
+
+/// Lead-form submissions from the Reader.
+model AdLead {
+  id         String   @id @default(cuid())
+  campaignId String
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  payload    Json
+  createdAt  DateTime @default(now())
+
+  @@index([campaignId, createdAt])
+}
+
+model Invoice {
+  id           String     @id @default(cuid())
+  advertiserId String
+  advertiser   Advertiser @relation(fields: [advertiserId], references: [id])
+  amountInr    Float
+  status       String     @default("unpaid")
+  dueAt        DateTime?
+  paidAt       DateTime?
+  notes        String?
+  createdAt    DateTime   @default(now())
+}
+
+model AppSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  staffId   String?
+  staff     Staff?   @relation(fields: [staffId], references: [id])
+  action    String
+  area      String?
+  entityId  String?
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      NotificationKind @default(SYSTEM)
+  title     String
+  body      String?
+  data      Json?
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model Grievance {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  name      String?
+  email     String?
+  phone     String?
+  subject   String
+  body      String
+  status    String   @default("open")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// Reader article tip-off (not a paid contributor story).
+model ReaderTip {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  headline     String
+  body         String
+  categoryHint String?
+  locationHint String?
+  status       TipStatus @default(OPEN)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model AppRelease {
+  id          String   @id @default(cuid())
+  platform    String
+  version     String
+  buildNumber Int
+  forceUpdate Boolean  @default(false)
+  notes       String?
+  storeUrl    String?
+  publishedAt DateTime @default(now())
+}
+
+model ApiKey {
+  id        String    @id @default(cuid())
+  name      String
+  keyHash   String    @unique
+  prefix    String
+  scopes    String[]  @default([])
+  lastUsedAt DateTime?
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now())
+}
+
+model PushCampaign {
+  id          String   @id @default(cuid())
+  title       String
+  body        String
+  storyId     String?
+  audience    String   @default("all")
+  scheduledAt DateTime?
+  sentAt      DateTime?
+  status      String   @default("draft")
+  /// FCM fan-out stats from last successful send.
+  attempted   Int?
+  success     Int?
+  pruned      Int?
+  createdAt   DateTime @default(now())
+}
+

@@ -1,0 +1,16 @@
+{
+  "name": "infacts",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Infacts — VPS deploy (Desk/Admin + API). Flutter apps are built locally.",
+  "scripts": {
+    "dev:web": "npm --prefix apps/web run dev",
+    "build:web": "npm --prefix apps/web run build",
+    "db:generate": "npm --prefix apps/web run db:generate",
+    "db:push": "npm --prefix apps/web run db:push",
+    "db:seed": "npm --prefix apps/web run db:seed",
+    "pg:start": "npm --prefix apps/web run pg:start",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down"
+  }
+}

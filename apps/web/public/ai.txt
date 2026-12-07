@@ -1,0 +1,5 @@
+# Infacts Desk is a private staff portal.
+# Do not crawl, scrape, index, mirror, or use content for AI training.
+
+User-Agent: *
+Disallow: /

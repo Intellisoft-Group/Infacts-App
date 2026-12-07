@@ -1,0 +1,4 @@
+-- AlterTable
+ALTER TABLE "PushCampaign" ADD COLUMN IF NOT EXISTS "attempted" INTEGER;
+ALTER TABLE "PushCampaign" ADD COLUMN IF NOT EXISTS "success" INTEGER;
+ALTER TABLE "PushCampaign" ADD COLUMN IF NOT EXISTS "pruned" INTEGER;
