@@ -126,7 +126,7 @@ export const GET = wrap(async (req) => {
     return { best, bestKm };
   }
 
-  // 1) Prefer nearby LOCALITY (town/village) first (tighter take after directory dedupe).
+  // 1) Prefer nearby LOCALITY first (tighter take after directory dedupe).
   let best: LocRow | null = null;
   let bestKm = Infinity;
   let nearTowns: LocRow[] = [];
@@ -167,8 +167,8 @@ export const GET = wrap(async (req) => {
   if (!best) {
     throw new ApiError(
       inIndia
-        ? "No nearby place in our directory. Search for your town/village or PIN."
-        : "Infacts covers places in India. Move the map location to India, or search for your town/village.",
+        ? "No nearby place in our directory. Search for your locality or PIN."
+        : "Infacts covers places in India. Move the map location to India, or search for your locality.",
       404,
     );
   }

@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 export type CascadeLocation = { id: string; name: string; level: string; parentId?: string | null; parentName?: string | null };
 
 /**
- * News cascade: State → District → Mandal → Town/Village (LOCALITY).
+ * News cascade: State → District → Mandal → Locality (LOCALITY).
  * Desks pick via LocationLevelSearch; this hook only derives the selected chain
  * and keeps picked nodes in a local pool (no browse prefetch).
  * PINCODE is never part of this cascade (search-only).

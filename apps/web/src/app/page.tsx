@@ -35,9 +35,9 @@ export async function generateMetadata(): Promise<Metadata> {
   const host = (await headers()).get("host") || "";
   const marketing = isMarketingHost(host);
   return {
-    title: "Infacts — Short local news",
+    title: "Infacts — Short local news | Repute Media Group",
     description:
-      "Short, fact-checked local news you can finish in a minute. Download the Infacts Android app from Repute Media Group.",
+      "Infacts is a Repute Media Private Limited publication: short, fact-checked local news for India. Download the Android app on Google Play.",
     applicationName: "Infacts",
     robots: marketing
       ? { index: true, follow: true }

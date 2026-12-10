@@ -473,15 +473,15 @@ export async function broadcast(opts: {
   if (!opts.skipInbox) {
     const rows = await prisma.user.findMany({
       where: userWhere,
-      select: { id: true },
-      take: opts.limit ?? 5000,
-    });
+    select: { id: true },
+    take: opts.limit ?? 5000,
+  });
     users = rows.length;
     if (rows.length > 0) {
-      await prisma.notification.createMany({
+  await prisma.notification.createMany({
         data: rows.map((u) => ({
-          userId: u.id,
-          kind: opts.kind,
+      userId: u.id,
+      kind: opts.kind,
           title: opts.title,
           body: opts.body,
           ...(notifData !== undefined ? { data: notifData } : {}),
@@ -1066,8 +1066,8 @@ async function sendStoryPushNow(opts: {
           title: title.slice(0, 200),
           body: title.slice(0, 500),
           data: notifData,
-        })),
-      });
+    })),
+  });
     }
 
     if (uniqueTokens.length === 0) {

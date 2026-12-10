@@ -51,7 +51,7 @@ function filterLocal(items: LevelSearchHit[], term: string, level: Level): Level
 }
 
 /**
- * Typeahead for one cascade column (State / District / Mandal / Town/Village).
+ * Typeahead for one cascade column (State / District / Mandal / Locality).
  * Child columns browse the full parent list on focus (so mandals aren't hidden behind typing).
  */
 export function LocationLevelSearch({

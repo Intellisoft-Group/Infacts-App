@@ -53,7 +53,7 @@ export function cardPlacePin(loc: PlacePinNode | null | undefined): string | nul
   return name;
 }
 
-/** User-facing labels for LocationLevel (API still uses LOCALITY, not "Town"). */
+/** User-facing labels for LocationLevel (API enum remains LOCALITY). */
 export function levelLabel(level: string | null | undefined): string {
   switch (normalizeLocationLevel(level)) {
     case "STATE":
@@ -63,7 +63,7 @@ export function levelLabel(level: string | null | undefined): string {
     case "MANDAL":
       return "Mandal";
     case "LOCALITY":
-      return "Town/Village";
+      return "Locality";
     case "PINCODE":
       return "PIN";
     default:
@@ -72,4 +72,4 @@ export function levelLabel(level: string | null | undefined): string {
 }
 
 /** Hierarchy breadcrumb copy for docs/UI. */
-export const NEWS_PLACE_HIERARCHY = "State › District › Mandal › Town/Village";
+export const NEWS_PLACE_HIERARCHY = "State › District › Mandal › Locality";

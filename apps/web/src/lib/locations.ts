@@ -25,7 +25,7 @@ export async function ancestorsOf(locationId: string) {
 const NEWS_LEVELS = new Set(["STATE", "DISTRICT", "MANDAL", "LOCALITY", "TOWN"]);
 
 /**
- * News places are State → District → Mandal → Town/Village (LOCALITY) only.
+ * News places are State → District → Mandal → Locality (LOCALITY) only.
  * PINCODE is search/GPS lookup — walk up to the nearest news-level ancestor.
  */
 export async function resolveNewsPlaceId(locationId: string | null | undefined): Promise<string | null> {

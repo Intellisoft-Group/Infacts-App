@@ -53,7 +53,7 @@ export const PATCH = wrap(async (req) => {
       if (!loc) throw new ApiError("Unknown location", 422);
       // PINCODE is search-only — store town/mandal/district/state (never PIN).
       const newsId = await resolveNewsPlaceId(loc.id);
-      if (!newsId) throw new ApiError("Pick a town/village, mandal, district, or state", 422);
+      if (!newsId) throw new ApiError("Pick a locality, mandal, district, or state", 422);
       data.locationId = newsId;
     } else data.locationId = null;
   }

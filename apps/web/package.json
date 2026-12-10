@@ -53,6 +53,7 @@
     "db:bind-oneindia-locations": "tsx scripts/bind-oneindia-locations.ts",
     "db:wipe-places": "tsx scripts/wipe-all-places.ts",
     "db:import-places-all": "tsx scripts/import-all-places.ts",
+    "db:import-lgd-zip": "tsx scripts/import-lgd-zip.ts",
     "db:dedupe-towns": "tsx scripts/dedupe-towns.ts",
     "db:fix-location-level": "tsx scripts/fix-location-level.ts"
   },

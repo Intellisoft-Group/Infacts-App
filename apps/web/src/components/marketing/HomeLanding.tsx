@@ -1,4 +1,3 @@
-import Image from "next/image";
 import { BrandLockup } from "@/components/Logo";
 
 const PLAY_DEFAULT =
@@ -9,101 +8,73 @@ type Props = {
   year?: number;
 };
 
-/** Public marketing homepage — download-focused; no desk chrome. */
+/** Corporate publisher homepage — no demo phone / fake story UI. */
 export function HomeLanding({
   playUrl = PLAY_DEFAULT,
   year = new Date().getFullYear(),
 }: Props) {
   return (
     <div className="site-home">
+      <div className="site-home-atmosphere" aria-hidden="true" />
+
       <header className="site-home-top">
-        <BrandLockup size={40} tone="dark" subtitle="NEWS" />
+        <BrandLockup size={36} tone="dark" />
+        <a className="site-home-top-link" href={playUrl} rel="noopener noreferrer">
+          Get the app
+        </a>
       </header>
 
       <section className="site-home-hero" aria-label="Infacts">
-        <div className="site-home-hero-copy site-home-rise">
-          <p className="site-home-brand-signal">Infacts</p>
-          <h1>Short local news you can finish in a minute.</h1>
+        <div className="site-home-hero-inner site-home-rise">
+          <p className="site-home-kicker">A Repute Media Group publication</p>
+          <h1 className="site-home-brand">Infacts</h1>
+          <p className="site-home-headline">
+            Short, fact-checked local news for India.
+          </p>
           <p className="site-home-lede">
-            Fact-checked stories from your city and state — built for the phone, not the scroll.
+            Infacts delivers verified local reporting in a minute-long format —
+            published by Repute Media Private Limited for readers who want clarity,
+            not noise.
           </p>
           <div className="site-home-cta">
             <a className="site-home-btn-primary" href={playUrl} rel="noopener noreferrer">
               Get it on Google Play
             </a>
-            <a className="site-home-btn-ghost" href="#how">
-              How it works
+            <a className="site-home-btn-ghost" href="#about">
+              About Infacts
             </a>
           </div>
         </div>
-
-        <div className="site-home-hero-visual site-home-float" aria-hidden="true">
-          <div className="site-home-phone">
-            <div className="site-home-phone-bezel">
-              <div className="site-home-phone-notch" />
-              <div className="site-home-story">
-                <div className="site-home-story-hero">
-                  <Image
-                    src="/brand/infacts-brand-cover.webp"
-                    alt=""
-                    fill
-                    sizes="280px"
-                    className="site-home-story-img"
-                    priority
-                  />
-                  <div className="site-home-story-scrim" />
-                  <span className="site-home-story-place">Hyderabad</span>
-                </div>
-                <div className="site-home-story-body">
-                  <span className="site-home-story-chip">Local</span>
-                  <p className="site-home-story-title">
-                    City opens new flood relief centre after overnight rains
-                  </p>
-                  <p className="site-home-story-text">
-                    Officials said shelters will run through the week for families in low-lying
-                    areas. Relief kits and medical teams are already on site.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
 
-      <section id="how" className="site-home-section site-home-how">
-        <h2>Built for how you actually read news</h2>
-        <p className="site-home-section-lede">
-          One short card at a time — who, what, where, and what happened next.
+      <section id="about" className="site-home-section site-home-rise-delay">
+        <h2>What Infacts is</h2>
+        <p>
+          Infacts is a mobile news product focused on local stories across Indian
+          cities, districts, and states. Each story is written to be finished quickly
+          and reviewed by the Infacts newsroom before it reaches readers.
         </p>
-        <ul className="site-home-features">
-          <li>
-            <strong>Minute-long cards</strong>
-            <span>Headlines and summaries sized for a glance, not a rabbit hole.</span>
-          </li>
-          <li>
-            <strong>Local first</strong>
-            <span>Stories from your places — cities, districts, and states that matter to you.</span>
-          </li>
-          <li>
-            <strong>Checked before it flips</strong>
-            <span>Every story is reviewed by the Infacts newsroom before it reaches the feed.</span>
-          </li>
-        </ul>
+        <p>
+          The service is available on Android through the Google Play Store. Editorial
+          operations and publishing are managed by Repute Media Private Limited.
+        </p>
       </section>
 
-      <section className="site-home-section site-home-trust">
-        <h2>A product of Repute Media Group</h2>
-        <p className="site-home-section-lede">
-          Infacts is published by Repute Media Private Limited — a newsroom focused on short,
-          reliable local reporting across Indian languages.
+      <section className="site-home-section site-home-publisher">
+        <h2>Publisher</h2>
+        <p>
+          <strong>Repute Media Private Limited</strong>
+          <br />
+          Infacts is a product of Repute Media Group. We publish short-form local news
+          with an emphasis on accuracy, place, and accountability.
         </p>
       </section>
 
       <section className="site-home-download">
-        <h2>Start reading today</h2>
-        <p>Install Infacts on Android and open a story that fits in one minute.</p>
+        <h2>Download Infacts</h2>
+        <p>Available on Google Play for Android.</p>
         <a className="site-home-btn-primary" href={playUrl} rel="noopener noreferrer">
-          Download from Play Store
+          Open in Play Store
         </a>
       </section>
 

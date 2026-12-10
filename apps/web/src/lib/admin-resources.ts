@@ -455,7 +455,7 @@ export function buildData(res: ResDef, body: Body, mode: "create" | "update") {
   return data;
 }
 
-/** Enforce State → District → Mandal → Town/Village parent rules for location writes. */
+/** Enforce State → District → Mandal → Locality parent rules for location writes. */
 export async function assertLocationHierarchy(
   data: { level?: unknown; parentId?: unknown },
   existing?: { level: string; parentId: string | null }
@@ -502,7 +502,7 @@ export async function assertLocationHierarchy(
     throw new ApiError("Towns/villages must sit under a mandal", 422);
   }
   if (level === "PINCODE" && parent.level !== "LOCALITY") {
-    throw new ApiError("PIN codes must sit under a town/village (search-only, not a news place)", 422);
+    throw new ApiError("PIN codes must sit under a locality (search-only, not a news place)", 422);
   }
 }
 

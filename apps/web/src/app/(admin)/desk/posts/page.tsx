@@ -169,7 +169,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
             name="place"
             aria-label="Place"
             defaultValue={sp.place}
-            placeholder="Place (state, district, town/village…)"
+            placeholder="Place (state, district, locality…)"
             style={{ minWidth: 200, maxWidth: 240 }}
           />
           <select className="select" name="date" aria-label="Date" defaultValue={sp.date ?? ""}>
