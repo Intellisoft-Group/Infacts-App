@@ -57,6 +57,5 @@ agent-tools/
 # Not deployed on VPS (Flutter apps stay on local/dev machines)
 apps/reader/
 apps/reporter/
-packages/flutter_core/
 design/
 infacts-design/
